@@ -16,26 +16,25 @@ Thumbs.db
 # ========================
 # Go 语言专用
 # ========================
-# 二进制文件（根据你的实际编译名称调整）
-/goclean      # 根目录可能的二进制文件
-/backend/goclean  # backend目录下的二进制文件
+# 二进制文件
+/goclean
+/backend/goclean
 *.test
 *.exe~
 coverage.out
 vendor/
-/go.sum      # 如果使用 Go 1.17+ 且不想提交校验和
 
 # ========================
 # React 前端专用
 # ========================
-/frontend/node_modules
-/frontend/.env
-/frontend/.eslintcache
-/frontend/build/
-/frontend/dist/
-/frontend/coverage/
-/frontend/.cache/
-/frontend/.parcel-cache/
+frontend/node_modules/
+frontend/.env
+frontend/.eslintcache
+frontend/build/
+frontend/dist/
+frontend/coverage/
+frontend/.cache/
+frontend/.parcel-cache/
 
 # ========================
 # 开发环境 & IDE
@@ -45,7 +44,7 @@ vendor/
 *.code-workspace
 
 # ========================
-# 数据库文件（你的 BoltDB 数据库）
+# 数据库文件
 # ========================
 /backend/goclean.db
 /backend/*.db
@@ -54,9 +53,9 @@ vendor/
 # 前端依赖锁定文件（可选）
 # ========================
 # 如果你使用 yarn
-/frontend/yarn.lock
+frontend/yarn.lock
 # 如果你使用 npm
-/frontend/package-lock.json
+frontend/package-lock.json
 
 # ========================
 # 环境文件
