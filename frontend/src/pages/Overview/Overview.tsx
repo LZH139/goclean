@@ -1,48 +1,32 @@
-import React, {useState, useEffect} from "react";
+import {useState, useEffect} from "react";
 import {PieChart, Pie, Cell, ResponsiveContainer, Tooltip, Legend} from "recharts";
 import {Button} from "@/components/ui/button";
 import {Card, CardContent, CardHeader, CardTitle} from "@/components/ui/card";
-import {Trash2, Copy, FileSearch, FileImage, HardDrive, LogOut} from "lucide-react";
+import {Copy, FileSearch, FileImage, HardDrive, LogOut} from "lucide-react";
 import "./Overview.css";
+import {useNavigate} from "react-router-dom";
+import {COLORS, FileTypeInfo} from "@/types/graph.ts";
+import {TooltipProps} from 'recharts';
 
-// 文件数据（示例格式）
-const fileData = [
-    {extension: ".mp4", files: 316, size: "6.43 GB", percentage: 40.7},
-    {extension: ".jpg", files: 2461, size: "4.19 GB", percentage: 26.6},
-    {extension: ".mov", files: 5, size: "1.47 GB", percentage: 9.3},
-    {extension: ".zip", files: 99, size: "1.44 GB", percentage: 9.1},
-    {extension: ".png", files: 762, size: "459.40 MB", percentage: 2.8},
-    {extension: ".psd", files: 2, size: "376.09 MB", percentage: 2.3},
-    {extension: ".docx", files: 292, size: "371.74 MB", percentage: 2.3},
-    {extension: ".pdf", files: 197, size: "359.82 MB", percentage: 2.2},
-    {extension: "Others", files: 4603, size: "768.11 MB", percentage: 4.7},
-];
+// Updated file data format
+const fileDataGraph = {
+    files: 8738,
+    size: 15.03,
+    sizeInBytes: 16201838694,
+    fileInfos: [
+        {extension: "mp4", files: 316, size: "6.43 GB", percentage: 40.7, sizeInBytes: 6901108531},
+        {extension: "jpg", files: 2461, size: "4.19 GB", percentage: 26.6, sizeInBytes: 4495769600},
+        {extension: "mov", files: 5, size: "1.47 GB", percentage: 9.3, sizeInBytes: 1577058304},
+        {extension: "zip", files: 99, size: "1.44 GB", percentage: 9.1, sizeInBytes: 1546188226},
+        {extension: "png", files: 762, size: "459.40 MB", percentage: 2.8, sizeInBytes: 481713152},
+        {extension: "psd", files: 2, size: "376.09 MB", percentage: 2.3, sizeInBytes: 394291200},
+        {extension: "docx", files: 292, size: "371.74 MB", percentage: 2.3, sizeInBytes: 389860352},
+        {extension: "pdf", files: 197, size: "359.82 MB", percentage: 2.2, sizeInBytes: 377265152},
+        {extension: "Others", files: 4603, size: "768.11 MB", percentage: 4.7, sizeInBytes: 805957632},
+    ]
+};
 
-// 扩展颜色数组（支持任意数量数据）
-const COLORS = [
-    "#FF6384",
-    "#36A2EB",
-    "#FFCE56",
-    "#4BC0C0",
-    "#9966FF",
-    "#FF9F40",
-    "#C9CBCF",
-    "#8AC926",
-    "#A0A0A0",
-    "#FF99E6",
-    "#70B37F",
-    "#CC99FF",
-    "#FF6666",
-    "#99CCFF",
-    "#FFCC99",
-    "#99FF99",
-    "#CCCCFF",
-    "#FFB3BA",
-    "#B3E6CC",
-    "#FFD700",
-];
-
-const CustomTooltip = ({active, payload}) => {
+const CustomTooltip: React.FC<TooltipProps<number, string>> = ({active, payload}) => {
     if (active && payload && payload.length) {
         const data = payload[0].payload;
 
@@ -72,16 +56,29 @@ export default function OverviewPage() {
 
     const scanDuration = 2000; // 扫描持续时间（毫秒）
 
+    const navigate = useNavigate();
+
     const handleScan = () => {
         setScanning(true);
         setProgress(0);
     };
 
+    const handlePieClick = (data: FileTypeInfo) => {
+        if (data && data.extension) {
+            // 使用 state 传递数据而不是在 URL 中显示
+            navigate('/files', {
+                state: {
+                    extension: data.extension,
+                }
+            });
+        }
+    };
+
     useEffect(() => {
-        let timer;
+        let timer: number;
         if (scanning) {
             const increment = 100 / (scanDuration / 16); // 每16ms增加的进度（假设60fps）
-            timer = setInterval(() => {
+            timer = window.setInterval(() => {
                 setProgress((prev) => {
                     if (prev >= 100) {
                         clearInterval(timer);
@@ -95,6 +92,10 @@ export default function OverviewPage() {
         return () => clearInterval(timer);
     }, [scanning]);
 
+
+    // Format the total size with proper unit
+    const formattedTotalSize = `${fileDataGraph.size.toFixed(2)} GB`;
+
     return (
         <div className="container mx-auto p-6">
             <h1 className="text-3xl font-bold mb-6">GoClean</h1>
@@ -106,8 +107,8 @@ export default function OverviewPage() {
                         className="flex flex-col space-y-2 sm:flex-row sm:items-center sm:justify-between -mt-2.5">
                         <CardTitle className="text-lg">File Distribution</CardTitle>
                         <div className="text-sm text-gray-600">
-                            <span className="mr-4">1000 files</span>
-                            <span>15.84 GB</span>
+                            <span className="mr-4">{fileDataGraph.files.toLocaleString()} files</span>
+                            <span>{formattedTotalSize}</span>
                         </div>
                     </CardHeader>
                     <CardContent>
@@ -115,7 +116,7 @@ export default function OverviewPage() {
                             <ResponsiveContainer width="100%" height="100%" className="no-focus">
                                 <PieChart>
                                     <Pie
-                                        data={fileData}
+                                        data={fileDataGraph.fileInfos}
                                         cx="50%"
                                         cy="50%"
                                         labelLine={false}
@@ -123,8 +124,11 @@ export default function OverviewPage() {
                                         dataKey="percentage"
                                         nameKey="extension"
                                         label={({name, percentage}) => `${name} ${percentage.toFixed(1)}%`}
+                                        onClick={handlePieClick}
+                                        isAnimationActive={true}
+                                        cursor="pointer"
                                     >
-                                        {fileData.map((entry, index) => (
+                                        {fileDataGraph.fileInfos.map((_, index) => (
                                             <Cell
                                                 key={`cell-${index}`}
                                                 fill={COLORS[index % COLORS.length]}
@@ -174,14 +178,16 @@ export default function OverviewPage() {
                         <Button
                             className="w-full flex items-center justify-start gap-2 h-12 hover:bg-gray-100"
                             variant="outline"
+                            onClick={() => navigate("/clean-same")}
                         >
                             <Copy className="h-5 w-5"/>
-                            <span>Clean identical files</span>
+                            <span>Clean same files</span>
                         </Button>
 
                         <Button
                             className="w-full flex items-center justify-start gap-2 h-12 hover:bg-gray-100"
                             variant="outline"
+                            onClick={() => navigate("/clean-similar")}
                         >
                             <FileImage className="h-5 w-5"/>
                             <span>Clean similar images</span>
@@ -190,6 +196,7 @@ export default function OverviewPage() {
                         <Button
                             className="w-full flex items-center justify-start gap-2 h-12 hover:bg-gray-100"
                             variant="outline"
+                            onClick={() => navigate("/clean-large")}
                         >
                             <HardDrive className="h-5 w-5"/>
                             <span>Clean large files</span>
