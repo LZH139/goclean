@@ -1,0 +1,10 @@
+.no-focus {
+    outline: none !important;
+    user-select: none !important;
+}
+
+.no-focus:focus,
+.no-focus *:focus {
+    outline: none !important;
+    box-shadow: none !important;
+}
