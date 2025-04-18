@@ -11,18 +11,17 @@ import {TooltipProps} from 'recharts';
 // Updated file data format
 const fileDataGraph = {
     files: 8738,
-    size: 15.03,
     sizeInBytes: 16201838694,
     fileInfos: [
-        {extension: "mp4", files: 316, size: "6.43 GB", percentage: 40.7, sizeInBytes: 6901108531},
-        {extension: "jpg", files: 2461, size: "4.19 GB", percentage: 26.6, sizeInBytes: 4495769600},
-        {extension: "mov", files: 5, size: "1.47 GB", percentage: 9.3, sizeInBytes: 1577058304},
-        {extension: "zip", files: 99, size: "1.44 GB", percentage: 9.1, sizeInBytes: 1546188226},
-        {extension: "png", files: 762, size: "459.40 MB", percentage: 2.8, sizeInBytes: 481713152},
-        {extension: "psd", files: 2, size: "376.09 MB", percentage: 2.3, sizeInBytes: 394291200},
-        {extension: "docx", files: 292, size: "371.74 MB", percentage: 2.3, sizeInBytes: 389860352},
-        {extension: "pdf", files: 197, size: "359.82 MB", percentage: 2.2, sizeInBytes: 377265152},
-        {extension: "Others", files: 4603, size: "768.11 MB", percentage: 4.7, sizeInBytes: 805957632},
+        {extension: "mp4", files: 316, percentage: 40.7, sizeInBytes: 6901108531},
+        {extension: "jpg", files: 2461, percentage: 26.6, sizeInBytes: 4495769600},
+        {extension: "mov", files: 5, percentage: 9.3, sizeInBytes: 1577058304},
+        {extension: "zip", files: 99, percentage: 9.1, sizeInBytes: 1546188226},
+        {extension: "png", files: 762, percentage: 2.8, sizeInBytes: 481713152},
+        {extension: "psd", files: 2, percentage: 2.3, sizeInBytes: 394291200},
+        {extension: "docx", files: 292, percentage: 2.3, sizeInBytes: 389860352},
+        {extension: "pdf", files: 197, percentage: 2.2, sizeInBytes: 377265152},
+        {extension: "Others", files: 4603, percentage: 4.7, sizeInBytes: 805957632},
     ]
 };
 
