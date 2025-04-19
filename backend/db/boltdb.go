@@ -6,6 +6,7 @@ import (
 	"sync"
 
 	"github.com/asdine/storm/v3"
+	"goclean/models"
 )
 
 const (
@@ -42,7 +43,7 @@ func initStormDB(filename string) (*StormDB, error) {
 		return nil, fmt.Errorf("failed to open database %s: %w", filename, err)
 	}
 
-	err = db.Init(&FileInfo{})
+	err = db.Init(&models.FileInfo{})
 	if err != nil {
 		db.Close()
 		return nil, fmt.Errorf("failed to create %s bucket: %w", fileInfoBucket, err)
@@ -59,7 +60,7 @@ func (s *StormDB) DB() *storm.DB {
 }
 
 func (s *StormDB) Clean() error {
-	return s.db.Drop(&FileInfo{})
+	return s.db.Drop(&models.FileInfo{})
 }
 
 // Close closes the database connection

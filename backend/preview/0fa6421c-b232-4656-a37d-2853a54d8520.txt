@@ -1,0 +1,53 @@
+├── __MACOSX/
+│   ├── ._static
+│   └── static/
+│       ├── ._css
+│       ├── ._fonts
+│       ├── ._index.html
+│       ├── ._js
+│       ├── css/
+│       │   ├── ._bootstrap.min.css
+│       │   ├── ._react-grid-layout-styles.css
+│       │   ├── ._react-resizable-styles.css
+│       │   └── ._style.css
+│       ├── fonts/
+│       │   ├── ._classnames
+│       │   ├── ._glyphicons-halflings-regular.eot
+│       │   ├── ._glyphicons-halflings-regular.svg#glyphicons_halflingsregular
+│       │   ├── ._glyphicons-halflings-regular.ttf
+│       │   ├── ._glyphicons-halflings-regular.woff
+│       │   ├── ._glyphicons-halflings-regular.woff2
+│       │   └── ._layout_bin_packer
+│       └── js/
+│           ├── ._bootstrap.min.js
+│           ├── ._jquery.min.js
+│           ├── ._main.js
+│           ├── ._mathjax-MathJax.js
+│           ├── ._plotly-plotly.min.js
+│           ├── ._react-dom.min.js
+│           ├── ._react-grid-layout.min.js
+│           └── ._react-react.min.js
+└── static/
+    ├── css/
+    │   ├── bootstrap.min.css
+    │   ├── react-grid-layout-styles.css
+    │   ├── react-resizable-styles.css
+    │   └── style.css
+    ├── fonts/
+    │   ├── classnames
+    │   ├── glyphicons-halflings-regular.eot
+    │   ├── glyphicons-halflings-regular.svg#glyphicons_halflingsregular
+    │   ├── glyphicons-halflings-regular.ttf
+    │   ├── glyphicons-halflings-regular.woff
+    │   ├── glyphicons-halflings-regular.woff2
+    │   └── layout_bin_packer
+    ├── index.html
+    └── js/
+        ├── bootstrap.min.js
+        ├── jquery.min.js
+        ├── main.js
+        ├── mathjax-MathJax.js
+        ├── plotly-plotly.min.js
+        ├── react-dom.min.js
+        ├── react-grid-layout.min.js
+        └── react-react.min.js

@@ -1,0 +1,20 @@
+#!usr/bin/python3
+# coding:utf-8
+
+# BGD 批梯度下降代码实现
+# SGD 随机梯度下降代码实现
+import numpy as np
+import matplotlib.pyplot as plt
+import random
+
+#批梯度下降
+def batchGradientDescent(x, y, theta, alpha, m, maxInteration):
+    list_x1 = []
+    list_x2 = []
+    list_x3 = []
+    x_train = x.transpose()
+    for i in range(0, maxInteration):
+        hypothesis = np.dot(x, theta)
+        # 损失函数
+        loss = hypothesis - y
+        # 下降梯度

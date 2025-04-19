@@ -4,7 +4,6 @@ go 1.22.5
 
 require (
 	github.com/asdine/storm/v3 v3.2.1
-	github.com/google/uuid v1.6.0
 	github.com/pterm/pterm v0.12.80
 	github.com/vitali-fedulov/images4 v1.3.1
 )

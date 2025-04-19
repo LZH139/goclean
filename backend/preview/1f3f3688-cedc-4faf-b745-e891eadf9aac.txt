@@ -1,0 +1,11 @@
+[识图设置]
+API Key1=FNvdZ7Y179PhInd2s0xhX7Lm
+Secret Key1=1B12AfaTuDcojB5llBPzB6i6IpMwi52P   
+keyNum=1
+[基本设置]
+money=120
+direct=D:\刷电子\test\pic
+secret=
+time=10
+最大损失金额=50
+目标利润=20

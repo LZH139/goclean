@@ -1,0 +1,20 @@
+习题（2）
+说明：作业提交时间3月30日晚8点前，形式和第一次作业一样
+一、程序填空题
+1.已知线性表中的元素是无序的，并以带表头结点的单链表作存储。在单链表类中定义方法delete，使之能删除表中所有大于min，小于max的元素，试完成下列程序填空。
+public void delete (int min,int max){
+Node<E> q,p;
+q = head;
+p = head.next;
+while (p!=null){
+if((p.data<=min)||(          ){
+q=p;
+;
+}else{
+q.next=p.next;
+;
+}
+}
+}
+有一个单链表，其头指针为head，编写一个算法计算数据域为 x 的结点的个数。
+public int count(){

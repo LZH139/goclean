@@ -1,13 +1,14 @@
 export interface FileGroup {
     id: number
-    type: string,
-    FileInfos: FileInfo[]
+    name: string
+    fileInfos: FileInfo[]
 }
 
 
 export interface FileInfo {
     id: number
     name: string
+    type: string
     modifiedTime: string
     path: string
     preview: string

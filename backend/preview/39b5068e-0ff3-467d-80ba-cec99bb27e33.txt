@@ -1,0 +1,6 @@
+└── ��Ԫ���Իع�_�ݶ��½�/
+    ├── data.CSV
+    ├── data.txt
+    ├── data.xlsx
+    ├── lgScript.py
+    └── linearR.py

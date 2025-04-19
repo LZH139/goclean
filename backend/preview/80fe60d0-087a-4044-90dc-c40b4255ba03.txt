@@ -1,0 +1,20 @@
+import RPi.GPIO as GPIO
+import time
+
+mode1 = 31
+mode2 = 33
+
+GPIO.setmode(GPIO.BOARD)
+GPIO.setup(mode1, GPIO.OUT)
+GPIO.setup(mode2, GPIO.OUT)
+
+def turnLeft():
+    GPIO.output(mode1,GPIO.HIGH)
+    GPIO.output(mode2,GPIO.LOW)
+
+def turnRight():
+    GPIO.output(mode1,GPIO.LOW)
+    GPIO.output(mode2,GPIO.HIGH)
+
+def motorStop():
+    GPIO.output(mode1,GPIO.LOW)

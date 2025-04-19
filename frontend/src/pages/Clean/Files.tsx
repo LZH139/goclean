@@ -1,101 +1,125 @@
-import {useState} from "react";
-import {Button} from "@/components/ui/button";
-import {AnimatePresence} from "framer-motion";
-import {useNavigate, useLocation} from "react-router-dom";
-import {ArrowLeft} from "lucide-react";
-import {FileGroupCard} from "../../components/file/FileGroupCard.tsx";
-import {fakeFileGroups} from "../untils/fakeDatas.ts";
-import {FileGroup} from "@/types/file.ts";
-
+import {useState, useEffect} from "react";
+import {useLocation} from "react-router-dom";
+import {FilePreview} from "../../components/file/FilePreview.tsx";
+import {FileInfo} from "@/types/file.ts";
+import {Header} from "../../components/file/Header"; // 导入刚创建的Header组件
 
 export default function FilesPage() {
     const [selectedFiles, setSelectedFiles] = useState<Set<number>>(new Set());
-    const [deletedGroups, setDeletedGroups] = useState<Set<number>>(new Set());
-    const [expandedGroups, setExpandedGroups] = useState<Set<number>>(new Set());
-    const navigate = useNavigate();
-
-    // 使用 useLocation 从路由的 state 中获取数据
+    const [files, setFiles] = useState<FileInfo[]>([]);
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState<string>("");
+    const [feedback] = useState<{ type: "success" | "error"; message: string } | null>(null);
     const location = useLocation();
     const {extension} = location.state || {};
 
-    const toggleFileSelection = (groupId: number, fileIndex: number) => {
+    useEffect(() => {
+        const fetchFiles = async () => {
+            if (!extension) {
+                setFiles([]);
+                setLoading(false);
+                return;
+            }
+
+            try {
+                setLoading(true);
+                setError("");
+                const response = await fetch("/api/files-by-type", {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                    },
+                    body: JSON.stringify({fileType: extension}),
+                });
+
+                if (!response.ok) {
+                    throw new Error("Failed to fetch files");
+                }
+
+                const {data, error} = await response.json();
+                if (error) {
+                    throw new Error(error);
+                }
+
+                setFiles(data || []);
+            } catch (err) {
+                setError(err instanceof Error ? err.message : "Error fetching files");
+                console.error(err);
+            } finally {
+                setLoading(false);
+            }
+        };
+
+        fetchFiles();
+    }, [extension]);
+
+    const toggleFileSelection = (fileId: number) => {
         const newSelected = new Set(selectedFiles);
-        const key = groupId * 1000 + fileIndex;
-        if (newSelected.has(key)) {
-            newSelected.delete(key);
+        if (newSelected.has(fileId)) {
+            newSelected.delete(fileId);
         } else {
-            newSelected.add(key);
+            newSelected.add(fileId);
         }
         setSelectedFiles(newSelected);
     };
 
-    const toggleGroupExpansion = (groupId: number) => {
-        const newExpanded = new Set(expandedGroups);
-        if (newExpanded.has(groupId)) {
-            newExpanded.delete(groupId);
-        } else {
-            newExpanded.add(groupId);
-        }
-        setExpandedGroups(newExpanded);
-    };
+    const showContent = !loading && !error && files.length > 0;
+    const showEmptyMessage = !loading && !error && files.length === 0;
 
-    const handleDeleteGroup = (groupId: number) => {
-        setDeletedGroups(new Set(deletedGroups).add(groupId));
-    };
-
-    const handleConfirm = () => {
-        console.log("Confirmed selections:", Array.from(selectedFiles));
-    };
-
-    // 如果从饼图传递了文件扩展名，则过滤文件组
-    const filteredGroups = extension
-        ? fakeFileGroups.filter((group: FileGroup) => {
-            return group.FileInfos.some(file =>
-                file.path.toLowerCase().endsWith(`.${extension.toLowerCase()}`));
-        })
-        : fakeFileGroups;
+    // 动态计算标题
+    const pageTitle = extension ? `${extension.toUpperCase()} Files` : "Files";
 
     return (
-        <div className="container mx-auto p-6 relative">
-            <Button
-                variant="ghost"
-                size="sm"
-                className="absolute left-4 top-4 text-gray-600 hover:text-gray-800"
-                onClick={() => navigate("/")}
-            >
-                <ArrowLeft className="h-5 w-5"/>
-            </Button>
+        <div className="min-h-screen flex flex-col">
+            {/* Header */}
+            <Header title={pageTitle}/>
 
-            <h1 className="text-3xl font-bold mb-6 text-center">
-                {extension ? `${extension.toUpperCase()} Files` : "Similar Files"}
-            </h1>
+            {/* 内容区域 */}
+            <div className="flex-1 w-full flex flex-col items-center pt-4">
+                {loading && (
+                    <div className="flex-1 flex items-center justify-center">
+                        <p className="text-gray-500">Loading...</p>
+                    </div>
+                )}
 
-            <div className="space-y-6">
-                <AnimatePresence>
-                    {filteredGroups
-                        .filter((group: FileGroup) => !deletedGroups.has(group.id))
-                        .map((group: FileGroup) => (
-                            <FileGroupCard
-                                key={group.id}
-                                group={group}
-                                onDeleteGroup={handleDeleteGroup}
-                                selectedFiles={selectedFiles}
-                                onToggleFileSelection={toggleFileSelection}
-                                isExpanded={expandedGroups.has(group.id)}
-                                onToggleExpansion={toggleGroupExpansion}
-                            />
-                        ))}
-                </AnimatePresence>
-            </div>
+                {error && (
+                    <div className="flex-1 flex items-center justify-center">
+                        <p className="text-red-500">{error}</p>
+                    </div>
+                )}
 
-            <div className="fixed bottom-6 right-6 flex flex-col gap-2">
-                <Button
-                    variant="outline"
-                    className="border-gray-300 text-gray-700 hover:bg-gray-100 hover:border-gray-400 px-4 py-1 text-sm font-medium transition-all duration-200 w-28"
-                    onClick={handleConfirm}
-                >
-                    Confirm
-                </Button>
+                {showEmptyMessage && (
+                    <div className="flex-1 flex items-center justify-center">
+                        <p className="text-gray-500">No {extension} files found</p>
+                    </div>
+                )}
+
+                {feedback && (
+                    <p
+                        className={`text-center ${
+                            feedback.type === "success" ? "text-green-500" : "text-red-500"
+                        } mb-4`}
+                    >
+                        {feedback.message}
+                    </p>
+                )}
+
+                {showContent && (
+                    <div className="w-full">
+                        <div
+                            className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 justify-items-center">
+                            {files.map((file) => (
+                                <div key={file.id} className="w-full aspect-square">
+                                    <FilePreview
+                                        file={file}
+                                        isSelected={selectedFiles.has(file.id)}
+                                        onToggleSelection={() => toggleFileSelection(file.id)}
+                                    />
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+                )}
             </div>
         </div>
     );

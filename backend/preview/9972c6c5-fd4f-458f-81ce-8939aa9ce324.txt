@@ -1,0 +1,20 @@
+# -*- coding: utf-8 -*-
+import RPi.GPIO as GPIO
+import time
+import serial
+
+
+Lmotor1 = 35
+Lmotor2 = 37
+Rmotor1 = 38
+Rmotor2 = 40
+Aenable = 33
+Benable = 36
+
+ser = serial.Serial("/dev/ttyUSB0",9600,timeout=1)
+ser.close()
+ser.open()
+
+launch = 15
+
+GPIO.setmode(GPIO.BOARD)

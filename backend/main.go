@@ -1,37 +1,89 @@
 package main
 
 import (
-	"github.com/pterm/pterm"
-	"goclean/cleaner"
+	"embed"
+	"flag"
+	"fmt"
+	"goclean/api"
+	"goclean/logger"
 	"os"
+	"path/filepath"
+)
+
+//go:embed web/dist/**
+var frontendFiles embed.FS
+
+const (
+	// 默认端口
+	defaultPort = "8080"
 )
 
 func main() {
-	// Configure pterm
-	pterm.DisableDebugMessages()
+	logger.InitDefault()
 
-	// Show application header
-	pterm.DefaultHeader.WithBackgroundStyle(pterm.NewStyle(pterm.BgLightBlue)).WithMargin(10).Println("GoClean - File Management Utility")
+	// 定义命令行参数
+	var (
+		scanPath string
+		port     string
+		help     bool
+	)
 
-	if len(os.Args) < 2 {
-		pterm.Error.Println("Usage: cleaner <directory>")
+	// 解析命令行参数
+	flag.StringVar(&scanPath, "p", "", "Path to scan for cleaning (required)")
+	flag.StringVar(&port, "port", defaultPort, "Port to run the API server on")
+	flag.BoolVar(&help, "h", false, "Show help")
+	flag.Parse()
+
+	// 显示帮助
+	if help {
+		showHelp()
 		return
 	}
 
-	rootDir := os.Args[1]
-	// Check if directory exists
-	info, err := os.Stat(rootDir)
-	if err != nil || !info.IsDir() {
-		pterm.Error.Printf("%s is not a valid directory\n", rootDir)
-		return
+	// 验证扫描路径是否提供
+	if scanPath == "" {
+		logger.Error().Msg("Scan path is required. Use -p to specify a path.")
+		fmt.Println("Error: Scan path is required. Use -p to specify a path.")
+		showHelp()
+		os.Exit(1)
 	}
 
-	gc := cleaner.NewGoClean(rootDir)
-	pterm.Info.Printf("Scanning directory: %s\n", rootDir)
+	// 验证扫描路径
+	absPath, err := filepath.Abs(scanPath)
+	if err != nil {
+		logger.Fatal().Err(err).Str("path", scanPath).Msg("Error resolving path")
+	}
 
-	// Show file statistics
-	gc.ShowFileStats()
+	// 检查路径是否存在
+	if _, err := os.Stat(absPath); os.IsNotExist(err) {
+		logger.Fatal().Str("path", absPath).Msg("Path does not exist")
+	}
 
-	// Main menu
-	gc.MainMenu()
+	// 初始化API，传递嵌入的文件系统
+	apiServer := api.NewAPI(absPath, frontendFiles)
+
+	// 输出启动信息
+	logger.Info().Msg("GoClean started")
+	logger.Info().Str("path", absPath).Msg("Scanning path")
+	logger.Info().Str("port", port).Msg("API server running")
+	logger.Info().Str("url", "http://localhost:"+port).Msg("API available at")
+
+	// 启动API服务器
+	if err := apiServer.Start(port); err != nil {
+		logger.Fatal().Err(err).Msg("Failed to start API server")
+	}
+}
+
+// showHelp 显示帮助信息
+func showHelp() {
+	fmt.Println("GoClean - A tool for finding and managing duplicate files and similar images")
+	fmt.Println("\nUsage:")
+	fmt.Println("  goclean -p <path> [options]")
+	fmt.Println("\nOptions:")
+	fmt.Println("  -p <path>    Path to scan for cleaning (required)")
+	fmt.Println("  -port <port> Port to run the API server on (default: 8080)")
+	fmt.Println("  -h           Show this help message")
+	fmt.Println("\nExamples:")
+	fmt.Println("  goclean -p /home/user/Pictures")
+	fmt.Println("  goclean -p \"C:\\Users\\User\\Documents\" -port 3000")
 }

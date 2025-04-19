@@ -1,0 +1,236 @@
+package utils
+
+import (
+	"crypto/md5"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/gabriel-vasile/mimetype"
+)
+
+// GetFileType returns the file type as a string (e.g., "mp4", "pdf") based on MIME type or extension.
+// If the MIME type is not recognized or file has no extension, returns "unknown".
+func GetFileType(filePath string) string {
+	// Detect MIME type using mimetype library
+	mime, err := mimetype.DetectFile(filePath)
+	if err != nil {
+		// If detection fails, fallback to extension
+		return getTypeFromExtension(filePath)
+	}
+
+	// Map MIME types to file types
+	mimeToType := map[string]string{
+		"application/octet-stream":    "unknown",
+		"image/x-xpixmap":             "xpm",
+		"application/x-7z-compressed": "7z",
+		"application/zip":             "zip",
+		"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet":         "xlsx",
+		"application/vnd.openxmlformats-officedocument.wordprocessingml.document":   "docx",
+		"application/vnd.openxmlformats-officedocument.presentationml.presentation": "pptx",
+		"application/epub+zip":                                     "epub",
+		"application/vnd.android.package-archive":                  "apk",
+		"application/jar":                                          "jar",
+		"application/vnd.oasis.opendocument.text":                  "odt",
+		"application/vnd.oasis.opendocument.text-template":         "ott",
+		"application/vnd.oasis.opendocument.spreadsheet":           "ods",
+		"application/vnd.oasis.opendocument.spreadsheet-template":  "ots",
+		"application/vnd.oasis.opendocument.presentation":          "odp",
+		"application/vnd.oasis.opendocument.presentation-template": "otp",
+		"application/vnd.oasis.opendocument.graphics":              "odg",
+		"application/vnd.oasis.opendocument.graphics-template":     "otg",
+		"application/vnd.oasis.opendocument.formula":               "odf",
+		"application/vnd.oasis.opendocument.chart":                 "odc",
+		"application/vnd.sun.xml.calc":                             "sxc",
+		"application/pdf":                                          "pdf",
+		"application/vnd.fdf":                                      "fdf",
+		"application/x-ole-storage":                                "unknown",
+		"application/x-ms-installer":                               "msi",
+		"application/vnd.ms-outlook":                               "msg",
+		"application/vnd.ms-excel":                                 "xls",
+		"application/vnd.ms-publisher":                             "pub",
+		"application/vnd.ms-powerpoint":                            "ppt",
+		"application/msword":                                       "doc",
+		"application/postscript":                                   "ps",
+		"image/vnd.adobe.photoshop":                                "psd",
+		"application/pkcs7-signature":                              "p7s",
+		"application/ogg":                                          "ogg",
+		"audio/ogg":                                                "oga",
+		"video/ogg":                                                "ogv",
+		"image/png":                                                "png",
+		"image/vnd.mozilla.apng":                                   "png",
+		"image/jpeg":                                               "jpg",
+		"image/jxl":                                                "jxl",
+		"image/jp2":                                                "jp2",
+		"image/jpx":                                                "jpf",
+		"image/jpm":                                                "jpm",
+		"image/jxs":                                                "jxs",
+		"image/gif":                                                "gif",
+		"image/webp":                                               "webp",
+		"application/vnd.microsoft.portable-executable":            "exe",
+		"application/x-elf":                                        "unknown",
+		"application/x-object":                                     "unknown",
+		"application/x-executable":                                 "unknown",
+		"application/x-sharedlib":                                  "so",
+		"application/x-coredump":                                   "unknown",
+		"application/x-archive":                                    "a",
+		"application/vnd.debian.binary-package":                    "deb",
+		"application/x-tar":                                        "tar",
+		"application/x-xar":                                        "xar",
+		"application/x-bzip2":                                      "bz2",
+		"application/fits":                                         "fits",
+		"image/tiff":                                               "tiff",
+		"image/bmp":                                                "bmp",
+		"image/x-icon":                                             "ico",
+		"audio/mpeg":                                               "mp3",
+		"audio/flac":                                               "flac",
+		"audio/midi":                                               "midi",
+		"audio/ape":                                                "ape",
+		"audio/musepack":                                           "mpc",
+		"audio/amr":                                                "amr",
+		"audio/wav":                                                "wav",
+		"audio/aiff":                                               "aiff",
+		"audio/basic":                                              "au",
+		"video/mpeg":                                               "mpeg",
+		"video/quicktime":                                          "mov",
+		"video/mp4":                                                "mp4",
+		"image/avif":                                               "avif",
+		"video/3gpp":                                               "3gp",
+		"video/3gpp2":                                              "3g2",
+		"audio/mp4":                                                "mp4",
+		"video/x-m4v":                                              "m4v",
+		"audio/x-m4a":                                              "m4a",
+		"image/heic":                                               "heic",
+		"image/heic-sequence":                                      "heic",
+		"image/heif":                                               "heif",
+		"image/heif-sequence":                                      "heif",
+		"video/mj2":                                                "mj2",
+		"video/vnd.dvb.file":                                       "dvb",
+		"video/webm":                                               "webm",
+		"audio/webm":                                               "webm",
+		"video/x-msvideo":                                          "avi",
+		"video/x-flv":                                              "flv",
+		"video/x-matroska":                                         "mkv",
+		"video/x-ms-asf":                                           "asf",
+		"audio/aac":                                                "aac",
+		"audio/x-unknown":                                          "voc",
+		"application/vnd.apple.mpegurl":                            "m3u",
+		"application/vnd.rn-realmedia-vbr":                         "rmvb",
+		"application/gzip":                                         "gz",
+		"application/x-java-applet":                                "class",
+		"application/x-shockwave-flash":                            "swf",
+		"application/x-chrome-extension":                           "crx",
+		"font/ttf":                                                 "ttf",
+		"font/woff":                                                "woff",
+		"font/woff2":                                               "woff2",
+		"font/otf":                                                 "otf",
+		"font/collection":                                          "ttc",
+		"application/vnd.ms-fontobject":                            "eot",
+		"application/wasm":                                         "wasm",
+		"application/vnd.shx":                                      "shx",
+		"application/vnd.shp":                                      "shp",
+		"application/x-dbf":                                        "dbf",
+		"application/dicom":                                        "dcm",
+		"application/x-rar-compressed":                             "rar",
+		"image/vnd.djvu":                                           "djvu",
+		"application/x-mobipocket-ebook":                           "mobi",
+		"application/x-ms-reader":                                  "lit",
+		"image/bpg":                                                "bpg",
+		"application/cbor":                                         "cbor",
+		"application/vnd.sqlite3":                                  "sqlite",
+		"image/vnd.dwg":                                            "dwg",
+		"application/vnd.nintendo.snes.rom":                        "nes",
+		"application/x-ms-shortcut":                                "lnk",
+		"application/x-mach-binary":                                "macho",
+		"audio/qcelp":                                              "qcp",
+		"image/x-icns":                                             "icns",
+		"image/vnd.radiance":                                       "hdr",
+		"application/marc":                                         "mrc",
+		"application/x-msaccess":                                   "mdb",
+		"application/zstd":                                         "zst",
+		"application/vnd.ms-cab-compressed":                        "cab",
+		"application/x-rpm":                                        "rpm",
+		"application/x-xz":                                         "xz",
+		"application/lzip":                                         "lz",
+		"application/x-bittorrent":                                 "torrent",
+		"application/x-cpio":                                       "cpio",
+		"application/tzif":                                         "unknown",
+		"image/x-xcf":                                              "xcf",
+		"image/x-gimp-pat":                                         "pat",
+		"image/x-gimp-gbr":                                         "gbr",
+		"model/gltf-binary":                                        "glb",
+		"application/x-installshield":                              "cab",
+		"image/jxr":                                                "jxr",
+		"application/vnd.apache.parquet":                           "parquet",
+		"text/plain":                                               "txt",
+		"text/html":                                                "html",
+		"image/svg+xml":                                            "svg",
+		"text/xml":                                                 "xml",
+		"application/rss+xml":                                      "rss",
+		"application/atom+xml":                                     "atom",
+		"model/x3d+xml":                                            "x3d",
+		"application/vnd.google-earth.kml+xml":                     "kml",
+		"application/x-xliff+xml":                                  "xlf",
+		"model/vnd.collada+xml":                                    "dae",
+		"application/gml+xml":                                      "gml",
+		"application/gpx+xml":                                      "gpx",
+		"application/vnd.garmin.tcx+xml":                           "tcx",
+		"application/x-amf":                                        "amf",
+		"application/vnd.ms-package.3dmanufacturing-3dmodel+xml": "3mf",
+		"application/vnd.adobe.xfdf":                             "xfdf",
+		"application/owl+xml":                                    "owl",
+		"text/x-php":                                             "php",
+		"text/javascript":                                        "js",
+		"text/x-lua":                                             "lua",
+		"text/x-perl":                                            "pl",
+		"text/x-python":                                          "py",
+		"application/json":                                       "json",
+		"application/geo+json":                                   "geojson",
+		"application/x-ndjson":                                   "ndjson",
+		"text/rtf":                                               "rtf",
+		"application/x-subrip":                                   "srt",
+		"text/x-tcl":                                             "tcl",
+		"text/csv":                                               "csv",
+		"text/tab-separated-values":                              "tsv",
+		"text/vcard":                                             "vcf",
+		"text/calendar":                                          "ics",
+		"application/warc":                                       "warc",
+		"text/vtt":                                               "vtt",
+	}
+
+	// Get the MIME type string
+	mimeStr := mime.String()
+	if fileType, exists := mimeToType[mimeStr]; exists {
+		return fileType
+	}
+
+	// Fallback to extension if MIME type is not in the map
+	return getTypeFromExtension(filePath)
+}
+
+// getTypeFromExtension extracts the file extension and returns it as the file type.
+// If no extension is found, returns "unknown".
+func getTypeFromExtension(filePath string) string {
+	ext := strings.TrimPrefix(filepath.Ext(filePath), ".")
+	if ext == "" {
+		return "unknown"
+	}
+	return strings.ToLower(ext)
+}
+
+// CalculateFileHash computes MD5 hash of a file
+func CalculateFileHash(filePath string) (string, error) {
+	file, err := os.Open(filePath)
+	if err != nil {
+		return "", err
+	}
+	defer file.Close()
+
+	hash := md5.New()
+	if _, err := io.Copy(hash, file); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%x", hash.Sum(nil)), nil
+}

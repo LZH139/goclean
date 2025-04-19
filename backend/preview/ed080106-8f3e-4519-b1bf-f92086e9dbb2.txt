@@ -1,0 +1,14 @@
+
+function [GCD,LCM] = GCDLCM(a,b)
+%GCD最大公约数
+%LCM最小公倍数
+r=1;
+s=a*b;
+while(r~=0)
+    r=mod(a,b);
+    a=b;
+    b=r;
+end
+	GCD=a
+	LCM=s/a
+end

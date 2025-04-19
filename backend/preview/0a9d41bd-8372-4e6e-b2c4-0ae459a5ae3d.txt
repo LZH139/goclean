@@ -1,0 +1,19 @@
+function result=Divide(S)
+if S>100 || S<0
+	result = '·ÖÊıÓĞÎó';
+   else if     S>=90          
+        result = 'A'; 
+     else if     S>=80          
+         result = 'B'; 
+       else if     S>=70          
+            result = 'C';
+         else if     S>=60          
+              result = 'D';
+             else
+              result = 'E';
+             end
+           end
+         end 
+       end 
+end    
+end

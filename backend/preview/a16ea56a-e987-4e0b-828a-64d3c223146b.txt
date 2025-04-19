@@ -1,0 +1,20 @@
+import RPi.GPIO as GPIO
+import time 
+
+
+Lmotor1 = 35
+Lmotor2 = 37
+Rmotor1 = 38
+Rmotor2 = 40
+Aenable = 33
+Benable = 36
+
+GPIO.setmode(GPIO.BOARD)
+GPIO.setup(Lmotor1, GPIO.OUT)
+GPIO.setup(Lmotor2, GPIO.OUT)
+GPIO.setup(Rmotor1, GPIO.OUT)
+GPIO.setup(Rmotor2, GPIO.OUT)
+GPIO.setup(Aenable, GPIO.OUT)
+GPIO.setup(Benable, GPIO.OUT)
+pwm1 = GPIO.PWM(Aenable,80)
+pwm2 = GPIO.PWM(Benable,80)

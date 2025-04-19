@@ -1,0 +1,287 @@
+└── club/
+    ├── .git/
+    │   ├── COMMIT_EDITMSG
+    │   ├── FETCH_HEAD
+    │   ├── HEAD
+    │   ├── MERGE_HEAD
+    │   ├── MERGE_MODE
+    │   ├── MERGE_MSG
+    │   ├── ORIG_HEAD
+    │   ├── branches/
+    │   ├── config
+    │   ├── description
+    │   ├── hooks/
+    │   │   ├── applypatch-msg.sample
+    │   │   ├── commit-msg.sample
+    │   │   ├── fsmonitor-watchman.sample
+    │   │   ├── post-update.sample
+    │   │   ├── pre-applypatch.sample
+    │   │   ├── pre-commit.sample
+    │   │   ├── pre-push.sample
+    │   │   ├── pre-rebase.sample
+    │   │   ├── pre-receive.sample
+    │   │   ├── prepare-commit-msg.sample
+    │   │   └── update.sample
+    │   ├── index
+    │   ├── info/
+    │   │   └── exclude
+    │   ├── logs/
+    │   │   ├── HEAD
+    │   │   └── refs/
+    │   │       ├── heads/
+    │   │       │   └── master
+    │   │       └── remotes/
+    │   │           └── origin/
+    │   │               ├── HEAD
+    │   │               └── master
+    │   ├── objects/
+    │   │   ├── 01/
+    │   │   │   └── e72d59bb0d257bd1d0db5418ef0c7121b2660c
+    │   │   ├── 03/
+    │   │   │   └── 56d0cc619e8d57091ce71b5f1d49cb27d96560
+    │   │   ├── 05/
+    │   │   │   └── 483570e041eb648703359441d61bf9a5feeb13
+    │   │   ├── 07/
+    │   │   │   └── 14d391d834430af562cdf23e8658573f2f86b6
+    │   │   ├── 0c/
+    │   │   │   └── 20b47a7aac4adfad512f616a2aaa8366854f41
+    │   │   ├── 0d/
+    │   │   │   └── 35cd32b9088ec65949c785c7e0dafd77fa1335
+    │   │   ├── 12/
+    │   │   │   └── fc23c57b2857c1b6bf26c2e29371fc484613c9
+    │   │   ├── 15/
+    │   │   │   └── 791ae205c849a23ed91e803b878c7cd645c4d0
+    │   │   ├── 17/
+    │   │   │   └── 63e153b6f24f136d4d5567320e74f68b248b87
+    │   │   ├── 19/
+    │   │   │   └── 7345dcc5f745d73b26fbbfacdabb0f7ae55537
+    │   │   ├── 1b/
+    │   │   │   └── 6ea0a518a58677f6c82fe6fd886d799a07e95c
+    │   │   ├── 1c/
+    │   │   │   └── 59f51c0c898a36dda7ecd899697f1ffcc53fa6
+    │   │   ├── 29/
+    │   │   │   └── 16215e0064a6080b35883bd114394c4062557b
+    │   │   ├── 2f/
+    │   │   │   └── f700bcc845da7ff41f6fac9fa9d6c9e4b8dfce
+    │   │   ├── 34/
+    │   │   │   └── 961a8d4bcf5810d4f3d1008f9210c59d9e6f4e
+    │   │   ├── 35/
+    │   │   │   └── eb1ddfbbc029bcab630581847471d7f238ec53
+    │   │   ├── 36/
+    │   │   │   └── bd283a5bc47014009b61ec98ec9a74525e6afe
+    │   │   ├── 37/
+    │   │   │   └── f446f94a19e243751f6f948671cfbb18ea0724
+    │   │   ├── 3d/
+    │   │   │   └── fe49b8bd02bf24e13269d91e584844b3e5f863
+    │   │   ├── 3e/
+    │   │   │   └── dac10a66cf7dc7a5374c90dfcafaaab725e2f0
+    │   │   ├── 43/
+    │   │   │   └── f050f5573c39039747dbab6624409ee7f8ada4
+    │   │   ├── 48/
+    │   │   │   └── 46e7fc52c7e3257b7f4e30f8ad27fbf7401922
+    │   │   ├── 49/
+    │   │   │   └── 2fd6e4860a6db0289c6d68c64f06d4caa1f310
+    │   │   ├── 4a/
+    │   │   │   └── cede9cdd94a2d39913513035fe5778846a92c7
+    │   │   ├── 4c/
+    │   │   │   ├── 8e24bcccfb19bbabb27d638b41987905da7d76
+    │   │   │   └── 990a8e15f02f240a5468a78d4ff66f0519c6fa
+    │   │   ├── 4d/
+    │   │   │   └── b3da28e27f934443e767291b28efcda4483d85
+    │   │   ├── 4f/
+    │   │   │   └── 2dd5208e15b3180164e97ed8b962293b7ad393
+    │   │   ├── 50/
+    │   │   │   └── e340c9a88729a2d99d3b5184b978f043c8602b
+    │   │   ├── 53/
+    │   │   │   └── a25804b09d8493231bd6342f2981b44d19a2c1
+    │   │   ├── 56/
+    │   │   │   ├── 11a1e91768c887cb73ad65eefa8ff15c336665
+    │   │   │   ├── 4431b9b8380f77d603a125855ba824c82f4236
+    │   │   │   └── 641f36a970a332a64daa9fd74bd78ceb6c928a
+    │   │   ├── 57/
+    │   │   │   └── cc14be55d933aa1fb5ed869f14d4bf114212d4
+    │   │   ├── 58/
+    │   │   │   ├── 79e488dd1d5bf56c05c8cb2f4a3bb7410116ae
+    │   │   │   └── 7a7dc3fdddb2fc948cee451ecf575ea199143b
+    │   │   ├── 5e/
+    │   │   │   └── fb9bc29c482e023e40e0a2b3b7e49cec842034
+    │   │   ├── 65/
+    │   │   │   └── 60a98983ec708cf9d8b5c5c3776d7bd39c475b
+    │   │   ├── 6a/
+    │   │   │   └── aee61580852da3eeb14350a49e4aa34851e8f4
+    │   │   ├── 7b/
+    │   │   │   └── 311135c986c3807264bad7be07d0a1d1a82395
+    │   │   ├── 7d/
+    │   │   │   └── 2d9c312cdcddf42c50c36bb9cab17ba473a3c8
+    │   │   ├── 8b/
+    │   │   │   └── 4c81acbce673650781e3cd3f7d5214e743d32a
+    │   │   ├── 8d/
+    │   │   │   └── 29862bc8f1057e18d3d3428ceae03a606f7be6
+    │   │   ├── 90/
+    │   │   │   └── e734f1a283b42e7ba6f257c56def72577f0969
+    │   │   ├── 91/
+    │   │   │   └── 3bd109f686b33e1ce141c07aaf9d25f96bf878
+    │   │   ├── 93/
+    │   │   │   └── 000392e8479cd85591aacb967a4a34bb043663
+    │   │   ├── 9a/
+    │   │   │   └── 5b730a3730a316974670842d2233850df49eb1
+    │   │   ├── 9b/
+    │   │   │   └── 619df86c74ceaff41cae6d312c53143ef23b78
+    │   │   ├── 9c/
+    │   │   │   ├── 1ed08b3adfd9119a123b4e62b70e7897052124
+    │   │   │   └── 5f9bbdbe5ae89f60dd5a93c72d0c87b9cd905c
+    │   │   ├── 9e/
+    │   │   │   └── 67ad7d70f0fb7b1620c4f23597bd9f1247f9e5
+    │   │   ├── a0/
+    │   │   │   ├── 2abecc8b888f09e4d1f9e4c9790dc482426d4f
+    │   │   │   └── 5e83951be025dcf6aeffd6f27ca68ccf1fc117
+    │   │   ├── a6/
+    │   │   │   ├── 617a4ea72ca1a0cdfc6ef02abeb0d238c0c7d1
+    │   │   │   └── cd3c2cd5bd8da58d877f5bb8c660192ab8f94e
+    │   │   ├── a8/
+    │   │   │   └── 7045d2b9934153ac94c0ad36a985abac98f53e
+    │   │   ├── a9/
+    │   │   │   ├── 06c50a97e3d55e22ab4b36b04d77ff593d9a77
+    │   │   │   └── 872abc63bd559c2978702d5614e36ad3bfd098
+    │   │   ├── aa/
+    │   │   │   └── 7e7047d077b3164b323757d3ac13797bd9d82e
+    │   │   ├── ab/
+    │   │   │   └── 2cd5c49517b08e63bf9c454694973a89434b70
+    │   │   ├── ad/
+    │   │   │   └── 825f97b15ae8eddf42f8d66c242c59396b74e1
+    │   │   ├── ae/
+    │   │   │   └── e7efecc6342b195c637448ae99f83983f53e78
+    │   │   ├── b2/
+    │   │   │   └── b2f4df975a4c3bf8a1ed5821946c1b08d13400
+    │   │   ├── b5/
+    │   │   │   └── 330b3eae2e386e5bf750afa6a87bbb2dc3f472
+    │   │   ├── b7/
+    │   │   │   └── 7ca16cec85357b1f3b5e85747afd3081d4b37a
+    │   │   ├── b8/
+    │   │   │   └── 82d210d325d58d38048a90d6618618fbfbb4b6
+    │   │   ├── bb/
+    │   │   │   └── e1ad15c5ceeb3b72e5a7a5dc39150eea0ad51b
+    │   │   ├── bc/
+    │   │   │   └── 528acb949096eeb2e3048de1ff5b9ab12a66c5
+    │   │   ├── be/
+    │   │   │   ├── 400d80914766b5c43f1b0150b7b34caabcccb9
+    │   │   │   └── 89a040b79c37430b32b5c94a74690e3c95364b
+    │   │   ├── c2/
+    │   │   │   └── 7dcef133817e6d80515d0260bad05a298f7b7b
+    │   │   ├── c3/
+    │   │   │   └── 6178f599ffd4a566539b14875efe95605bbefc
+    │   │   ├── c4/
+    │   │   │   └── 3b50ec81f4cdcff5be5dbead697882eef07b8e
+    │   │   ├── cc/
+    │   │   │   └── fe7802e8a95a1168d956516f30dde07f694412
+    │   │   ├── cf/
+    │   │   │   └── 5c0903dd1bccdf31ea8707404fa6e2901eb03e
+    │   │   ├── d5/
+    │   │   │   └── c537cf7a6e4e3378b1096763072846e49cfa09
+    │   │   ├── d7/
+    │   │   │   └── 6d87056b1e928441ca6b0265a8336b73cab542
+    │   │   ├── d8/
+    │   │   │   └── 0081d1318531b6c30eaf0d748bf80a0b2e042a
+    │   │   ├── da/
+    │   │   │   └── ffbd82b164330543c678ef0b6bc260adbe68fe
+    │   │   ├── dc/
+    │   │   │   └── 8838309e5c6fe8c8716f93c8b855d7957d77dc
+    │   │   ├── de/
+    │   │   │   └── 672cba7c3753576123cf51a335d1f78e7b8a5b
+    │   │   ├── df/
+    │   │   │   └── 0a40307699cb55e8724fe5a45f4eb8186080b1
+    │   │   ├── e0/
+    │   │   │   └── 49c45e7897b238381116a37690f607db0720cd
+    │   │   ├── e6/
+    │   │   │   └── 9de29bb2d1d6434b8b29ae775ad8c2e48c5391
+    │   │   ├── e8/
+    │   │   │   └── 2631ca3e15865cbc026c48e6a3d6959aa06f16
+    │   │   ├── ec/
+    │   │   │   └── 221d09aef7bad8717f3e5e87c2cb6ac837cf10
+    │   │   ├── ee/
+    │   │   │   └── 6e170eca3839738a24f9387b9bb3143cb1593e
+    │   │   ├── f0/
+    │   │   │   └── 4163cb330d7280d6c25aa1cf79a8c602eda769
+    │   │   ├── f2/
+    │   │   │   └── 590601ce8a3c04efa079a6e3e8afa2a7f04113
+    │   │   ├── f6/
+    │   │   │   └── 346356468e746ea55dbceba5850a0a71c8f420
+    │   │   ├── fa/
+    │   │   │   └── a6d25d625d94b80b9f2ae897f80e0e03220069
+    │   │   ├── ff/
+    │   │   │   └── 04e168286cdc724f1bb37edca1ce7beebbe1b0
+    │   │   ├── info/
+    │   │   └── pack/
+    │   ├── packed-refs
+    │   └── refs/
+    │       ├── heads/
+    │       │   └── master
+    │       ├── remotes/
+    │       │   └── origin/
+    │       │       ├── HEAD
+    │       │       └── master
+    │       └── tags/
+    ├── .idea/
+    │   ├── artifacts/
+    │   │   └── club_war_exploded.xml
+    │   ├── inspectionProfiles/
+    │   │   └── Project_Default.xml
+    │   ├── misc.xml
+    │   ├── modules.xml
+    │   ├── vcs.xml
+    │   └── workspace.xml
+    ├── club.iml
+    ├── src/
+    │   ├── common/
+    │   │   ├── PageBean.java
+    │   │   └── PageTag.java
+    │   └── controller/
+    │       └── DisplayServlet.java
+    └── web/
+        ├── WEB-INF/
+        │   ├── PageTaglib.tld
+        │   ├── classes/
+        │   │   ├── WEB-INF/
+        │   │   │   ├── PageTaglib.tld
+        │   │   │   ├── classes/
+        │   │   │   │   ├── WEB-INF/
+        │   │   │   │   │   └── classes/
+        │   │   │   │   │       ├── WEB-INF/
+        │   │   │   │   │       │   └── classes/
+        │   │   │   │   │       │       └── common/
+        │   │   │   │   │       │           └── PageTag.class
+        │   │   │   │   │       ├── common/
+        │   │   │   │   │       │   └── PageTag.class
+        │   │   │   │   │       └── list.jsp
+        │   │   │   │   ├── common/
+        │   │   │   │   │   ├── PageBean.class
+        │   │   │   │   │   └── PageTag.class
+        │   │   │   │   ├── controller/
+        │   │   │   │   │   └── DisplayServlet.class
+        │   │   │   │   ├── index.jsp
+        │   │   │   │   └── list.jsp
+        │   │   │   ├── lib/
+        │   │   │   │   ├── el-api.jar
+        │   │   │   │   ├── jsp-api.jar
+        │   │   │   │   ├── jstl.jar
+        │   │   │   │   ├── mysql-connector-java-8.0.18.jar
+        │   │   │   │   ├── servlet-api.jar
+        │   │   │   │   └── standard.jar
+        │   │   │   └── web.xml
+        │   │   ├── common/
+        │   │   │   ├── PageBean.class
+        │   │   │   └── PageTag.class
+        │   │   ├── controller/
+        │   │   │   └── DisplayServlet.class
+        │   │   ├── index.jsp
+        │   │   └── list.jsp
+        │   ├── lib/
+        │   │   ├── el-api.jar
+        │   │   ├── jsp-api.jar
+        │   │   ├── jstl.jar
+        │   │   ├── mysql-connector-java-8.0.18.jar
+        │   │   ├── servlet-api.jar
+        │   │   └── standard.jar
+        │   └── web.xml
+        ├── index.jsp
+        └── list.jsp

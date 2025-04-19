@@ -1,0 +1,16 @@
+├── __MACOSX/
+│   ├── ._goods_analysis.html
+│   ├── ._price_analysis.html
+│   ├── ._shipping_analysis.html
+│   ├── ._shop_analysis.html
+│   ├── ._中国千销产品.txt
+│   └── ._千粉店.txt
+├── goods_analysis.html
+├── price_analysis.html
+├── shipping_analysis.html
+├── shop_analysis.html
+├── 中国千粉店.txt
+├── 中国千销产品.txt
+├── 千粉店.txt
+├── 千销产品.txt
+└── 千销产品标题.txt

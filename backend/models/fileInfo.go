@@ -1,11 +1,21 @@
 package models
 
-import "time"
+import (
+	"github.com/vitali-fedulov/images4"
+	"time"
+)
 
 type FileInfo struct {
+	ID      int
 	Name    string
-	Path    string
-	Size    int64
-	ModTime time.Time
-	Hash    string
+	Path    string    `storm:"index"`
+	ModTime time.Time `storm:"index"`
+	Size    int64     `storm:"index"`
+	Type    string
+	Preview string
+
+	Hash string        `storm:"index"`
+	Icon images4.IconT `storm:"index"`
+
+	IsDelete bool
 }

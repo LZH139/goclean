@@ -1,0 +1,34 @@
+├── [Content_Types].xml
+├── _rels/
+│   └── .rels
+├── customXml/
+│   ├── _rels/
+│   │   ├── item1.xml.rels
+│   │   ├── item2.xml.rels
+│   │   ├── item3.xml.rels
+│   │   ├── item4.xml.rels
+│   │   └── item5.xml.rels
+│   ├── item1.xml
+│   ├── item2.xml
+│   ├── item3.xml
+│   ├── item4.xml
+│   ├── item5.xml
+│   ├── itemProps1.xml
+│   ├── itemProps2.xml
+│   ├── itemProps3.xml
+│   ├── itemProps4.xml
+│   └── itemProps5.xml
+├── docProps/
+│   ├── app.xml
+│   ├── core.xml
+│   └── custom.xml
+└── xl/
+    ├── _rels/
+    │   └── workbook.xml.rels
+    ├── sharedStrings.xml
+    ├── styles.xml
+    ├── theme/
+    │   └── theme1.xml
+    ├── workbook.xml
+    └── worksheets/
+        └── sheet1.xml

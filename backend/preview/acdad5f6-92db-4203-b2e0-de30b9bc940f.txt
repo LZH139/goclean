@@ -1,0 +1,20 @@
+import java.util.Arrays;
+import java.util.Scanner; 
+public class Maxvalue {
+	  public static void main(String[] args){
+	System.out.print("INPUT Total number :");	
+	Scanner s=new Scanner(System.in);
+	int size = s.nextInt();
+    int[] List = new int[size];
+	for(int i=0;i<size;i++){
+		System.out.print("INPUT the "+i+" elements value:");
+		List[i]=s.nextInt();
+	}
+    // 定义数组
+	Arrays.sort(List);
+	for (int i=List.length-1;i>=0 ;i-- )
+	{   
+	System.out.print(List[i]+" ");   
+	}
+	s.close();
+	}
