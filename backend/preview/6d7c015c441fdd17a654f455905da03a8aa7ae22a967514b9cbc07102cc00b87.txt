@@ -1,6 +1,0 @@
-└── 2020_Problem_D_DATA/
-    └── 2020_Problem_D_DATA/
-        ├── README.txt
-        ├── fullevents.csv
-        ├── matches.csv
-        └── passingevents.csv

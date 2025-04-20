@@ -1,5 +1,0 @@
-├── WechatIMG50.jpeg
-├── WechatIMG51.jpeg
-└── __MACOSX/
-    ├── ._WechatIMG50.jpeg
-    └── ._WechatIMG51.jpeg
