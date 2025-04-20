@@ -4,11 +4,13 @@ import (
 	"fmt"
 	"github.com/asdine/storm/v3"
 	"github.com/asdine/storm/v3/q"
+	"github.com/google/uuid"
 	"github.com/pterm/pterm"
 	"github.com/rs/zerolog"
 	"github.com/vitali-fedulov/images4"
 	"goclean/db"
 	"goclean/image"
+	"goclean/log"
 	"goclean/models"
 	"goclean/previewer"
 	"goclean/utils"
@@ -22,8 +24,8 @@ import (
 )
 
 type ScanProgress struct {
-	TotalFiles    int
-	Processed     int
+	Total         int64
+	Processed     int64
 	CurrentFile   string
 	StartTime     time.Time
 	EstimatedTime time.Duration
@@ -41,11 +43,11 @@ type Cleaner struct {
 }
 
 func NewCleaner(rootDir string, PreviewFolder string) *Cleaner {
-	logger := zerolog.New(os.Stdout).With().Timestamp().Logger()
+
 	return &Cleaner{
 		RootDir:       rootDir,
 		PreviewFolder: PreviewFolder,
-		logger:        logger,
+		logger:        log.Logger,
 	}
 }
 
@@ -56,21 +58,42 @@ func (c *Cleaner) IsScanning() bool {
 	return c.isScanning
 }
 
-// countFiles quickly counts all files in the directory (excluding directories)
-func (c *Cleaner) countFiles() (int, error) {
-	count := 0
-	err := filepath.WalkDir(c.RootDir, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			c.logger.Error().Err(err).Str("path", path).Msg("Error during file count")
-			return nil
-		}
-		if !d.IsDir() {
-			count++
-		}
-		return nil
-	})
-	c.logger.Info().Int("total_files", count).Msg("Completed file count")
-	return count, err
+func (c *Cleaner) setScanStart(totalFiles int64) {
+	c.scanMutex.Lock()
+	c.isScanning = true
+	c.scanProgress = ScanProgress{
+		StartTime: time.Now(),
+		// +1 是因为后续还要更新文件简要
+		Total: totalFiles + 1,
+	}
+	c.scanMutex.Unlock()
+	c.logger.Info().Str("root_dir", c.RootDir).Msg("Starting directory scan")
+}
+
+func (c *Cleaner) setScanEnd() {
+	c.scanMutex.Lock()
+	c.isScanning = false
+	c.scanMutex.Unlock()
+	c.logger.Info().Msg("Scan completed")
+}
+
+func (c *Cleaner) updateScanProgress(currentPath string, processed int64) {
+	c.scanMutex.Lock()
+	c.scanProgress.CurrentFile = currentPath
+	c.scanProgress.Processed = processed
+	// Calculate estimated time remaining
+	if processed > 0 {
+		elapsed := time.Since(c.scanProgress.StartTime)
+		perFile := elapsed / time.Duration(processed)
+		remaining := perFile * time.Duration(c.scanProgress.Total-processed)
+		c.scanProgress.EstimatedTime = remaining
+	}
+	c.scanMutex.Unlock()
+	c.logger.Debug().
+		Str("file", currentPath).
+		Int64("processed", processed).
+		Int64("total", c.scanProgress.Total).
+		Msg("Processing file")
 }
 
 // GetScanProgress returns the current scan progress
@@ -87,33 +110,16 @@ func (c *Cleaner) Scan() error {
 		return fmt.Errorf("scan already in progress")
 	}
 
-	c.scanMutex.Lock()
-	c.isScanning = true
-	c.scanProgress = ScanProgress{
-		StartTime: time.Now(),
-	}
-	c.scanMutex.Unlock()
-	c.logger.Info().Str("root_dir", c.RootDir).Msg("Starting directory scan")
-
-	// Reset scanning status when done
-	defer func() {
-		c.scanMutex.Lock()
-		c.isScanning = false
-		c.scanMutex.Unlock()
-		c.logger.Info().Msg("Scan completed")
-	}()
-
 	// First pass: count total files
-	totalFiles, err := c.countFiles()
+	totalFiles, err := utils.CountFiles(c.RootDir)
 	if err != nil {
 		c.logger.Error().Err(err).Msg("Failed to count files")
 		return fmt.Errorf("failed to count files: %v", err)
 	}
 
-	c.scanMutex.Lock()
-	c.scanProgress.TotalFiles = totalFiles
-	c.scanMutex.Unlock()
-	c.logger.Info().Int("total_files", totalFiles).Msg("Total files to process")
+	c.setScanStart(totalFiles)
+	defer c.setScanEnd()
+	c.logger.Info().Int64("total_files", totalFiles).Msg("Total files to process")
 
 	// Initialize database
 	dbInstance, err := db.GetDB()
@@ -140,19 +146,9 @@ func (c *Cleaner) Scan() error {
 
 	// Track which files we've seen during this scan
 	seenPaths := make(map[string]bool)
-	nextID := 1
 
-	// Find the next available ID
-	if len(existingFiles) > 0 {
-		sort.Slice(existingFiles, func(i, j int) bool {
-			return existingFiles[i].ID < existingFiles[j].ID
-		})
-		nextID = existingFiles[len(existingFiles)-1].ID + 1
-	}
-	c.logger.Debug().Int("next_id", nextID).Msg("Determined next file ID")
-
-	previewerg := previewer.NewFilePreviewer(c.PreviewFolder)
-	processed := 0
+	pviewer := previewer.NewFilePreviewer(c.PreviewFolder)
+	processed := int64(0)
 
 	err = filepath.WalkDir(c.RootDir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -162,25 +158,6 @@ func (c *Cleaner) Scan() error {
 		if d.IsDir() {
 			return nil
 		}
-
-		// Update progress
-		c.scanMutex.Lock()
-		c.scanProgress.CurrentFile = path
-		c.scanProgress.Processed = processed
-		// Calculate estimated time remaining
-		if processed > 0 {
-			elapsed := time.Since(c.scanProgress.StartTime)
-			perFile := elapsed / time.Duration(processed)
-			remaining := perFile * time.Duration(totalFiles-processed)
-			c.scanProgress.EstimatedTime = remaining
-		}
-		c.scanMutex.Unlock()
-
-		c.logger.Debug().
-			Str("file", path).
-			Int("processed", processed).
-			Int("total", totalFiles).
-			Msg("Processing file")
 
 		// Mark this path as seen
 		seenPaths[path] = true
@@ -200,79 +177,38 @@ func (c *Cleaner) Scan() error {
 		}
 
 		// Check if file exists in database and hash is the same
+		var fileInfo models.FileInfo
 		existingFile, exists := existingFilesMap[path]
-		if exists && existingFile.Hash == hash && hash != "" {
-			// File hasn't changed, skip processing
-			processed++
-			c.logger.Debug().Str("path", path).Msg("File unchanged, skipping")
-			return nil
-		}
-
-		// File is new or changed, proceed with processing
-		fileType := utils.GetFileType(path)
-		c.logger.Debug().Str("path", path).Str("type", fileType).Msg("Determined file type")
-
-		// Calculate icon if it's an image
-		var icon images4.IconT
-		img, err := image.OpenImage(path)
-		if err == nil {
-			icon = images4.Icon(img)
-			img = nil // Release image to help with GC
-			c.logger.Debug().Str("path", path).Msg("Generated image icon")
-		}
-
-		// Generate preview
-		preview, err := previewerg.GeneratePreview(path)
-		if err != nil {
-			c.logger.Error().
-				Str("module", "preview_generator").
-				Str("file_path", path).
-				Err(err).
-				Msg("failed to generate preview")
-		} else {
-			c.logger.Debug().
-				Str("path", path).
-				Str("preview", preview).
-				Msg("Generated file preview")
-		}
-
-		// Create or update FileInfo model
-		fileInfo := models.FileInfo{
-			Name:     d.Name(),
-			Path:     path,
-			ModTime:  info.ModTime(),
-			Size:     info.Size(),
-			Type:     fileType,
-			Hash:     hash,
-			Icon:     icon,
-			Preview:  preview,
-			IsDelete: false,
-		}
-
-		// If file exists, update it with the same ID
 		if exists {
-			fileInfo.ID = existingFile.ID
-			err = dbInstance.DB().Update(&fileInfo)
-			if err != nil {
-				c.logger.Error().Err(err).Str("path", path).Msg("Failed to update file info")
-				pterm.Error.Printfln("Failed to update file info for %s: %v", path, err)
+			if hash == "" {
+				fileInfo = c.createFileInfo(info, path, hash, pviewer)
+				fileInfo.ID = existingFile.ID
 			} else {
-				c.logger.Info().Str("path", path).Int("id", fileInfo.ID).Msg("Updated file info")
+				if existingFile.Hash != hash {
+					fileInfo = c.createFileInfo(info, path, hash, pviewer)
+					fileInfo.ID = existingFile.ID
+				} else {
+					goto updateProgress
+				}
 			}
 		} else {
-			// New file, assign a new ID
-			fileInfo.ID = nextID
-			nextID++
-			err = dbInstance.DB().Save(&fileInfo)
-			if err != nil {
-				c.logger.Error().Err(err).Str("path", path).Msg("Failed to save file info")
-				pterm.Error.Printfln("Failed to save file info for %s: %v", path, err)
-			} else {
-				c.logger.Info().Str("path", path).Int("id", fileInfo.ID).Msg("Saved new file info")
-			}
+			fileInfo = c.createFileInfo(info, path, hash, pviewer)
+			fileInfo.ID = uuid.New().String()
 		}
+
+		err = dbInstance.DB().Save(&fileInfo)
+		if err != nil {
+			c.logger.Error().Err(err).Str("path", path).Msg("Failed to save file info")
+			pterm.Error.Printfln("Failed to save file info for %s: %v", path, err)
+		} else {
+			c.logger.Info().Str("path", path).Str("id", fileInfo.ID).Msg("Saved new file info")
+		}
+
+	updateProgress:
 
 		processed++
+		c.updateScanProgress(path, processed)
+
 		return nil
 	})
 
@@ -289,33 +225,42 @@ func (c *Cleaner) Scan() error {
 				c.logger.Error().Err(err).Str("path", path).Msg("Failed to delete file info")
 				pterm.Error.Printfln("Failed to delete file info for %s: %v", path, err)
 			} else {
-				c.logger.Info().Str("path", path).Int("id", fileInfo.ID).Msg("Deleted file info")
+				c.logger.Info().Str("path", path).Str("id", fileInfo.ID).Msg("Deleted file info")
 			}
 		}
 	}
 
-	c.logger.Info().Int("processed_files", processed).Msg("Scan finished")
+	// Calculate and save statistics to SystemInfo
+	err = c.Stat()
+	if err != nil {
+		c.logger.Error().Err(err).Msg("Failed to calculate file statistics")
+		return fmt.Errorf("failed to calculate file statistics: %v", err)
+	}
+
+	processed++
+	c.updateScanProgress("generated stat", processed)
+	c.logger.Info().Int64("processed_files", processed).Msg("Scan finished")
 	return nil
 }
 
-func (c *Cleaner) Stat() (models.FileDistribution, error) {
+func (c *Cleaner) Stat() error {
 	c.logger.Info().Msg("Starting file statistics calculation")
 	dbInstance, err := db.GetDB()
 	if err != nil {
 		c.logger.Error().Err(err).Msg("Failed to initialize database")
-		return models.FileDistribution{}, fmt.Errorf("failed to initialize database: %v", err)
+		return fmt.Errorf("failed to initialize database: %v", err)
 	}
 
 	var allFiles []models.FileInfo
 	err = dbInstance.DB().Select(q.Eq("IsDelete", false)).Find(&allFiles)
 	if err != nil && err != storm.ErrNotFound {
 		c.logger.Error().Err(err).Msg("Failed to query files")
-		return models.FileDistribution{}, fmt.Errorf("failed to query files: %v", err)
+		return fmt.Errorf("failed to query files: %v", err)
 	}
 	c.logger.Debug().Int("file_count", len(allFiles)).Msg("Retrieved files for stats")
 
 	// Initialize fileStats as an empty slice rather than nil
-	fileStats := make([]models.FileStat, 0)
+	fileStats := make([]models.FileTypePieData, 0)
 
 	// Only process statistics if there are files
 	if len(allFiles) > 0 {
@@ -339,14 +284,14 @@ func (c *Cleaner) Stat() (models.FileDistribution, error) {
 			totalSize += file.Size
 		}
 
-		// Convert to FileStat slice
+		// Convert to FileTypePieData slice
 		for ext, stats := range typeStats {
 			percentage := 0.0
 			if totalFiles > 0 {
 				percentage = (float64(stats.count) / float64(totalFiles)) * 100
 				percentage = math.Round(percentage*10) / 10 // Round to 1 decimal place
 			}
-			fileStats = append(fileStats, models.FileStat{
+			fileStats = append(fileStats, models.FileTypePieData{
 				Extension:   ext,
 				Files:       stats.count,
 				Percentage:  percentage,
@@ -361,15 +306,51 @@ func (c *Cleaner) Stat() (models.FileDistribution, error) {
 	}
 
 	result := models.FileDistribution{
-		Files:       len(allFiles),
-		SizeInBytes: utils.CalculateTotalSize(allFiles), // You might want to extract this to a function
-		FileInfos:   fileStats,
+		Files:           len(allFiles),
+		SizeInBytes:     utils.CalculateTotalSize(allFiles), // You might want to extract this to a function
+		FileTypePieData: fileStats,
 	}
+
+	// Create or update SystemInfo
+	systemInfo := models.SystemInfo{
+		ID:           db.SystemInfoId,
+		LastScanTime: time.Now(),
+		FileStat:     result,
+	}
+
+	err = dbInstance.DB().Save(&systemInfo)
+	if err != nil {
+		c.logger.Error().Err(err).Msg("Failed to save system info")
+	}
+	c.logger.Info().Msg("Saved system info with file statistics")
 	c.logger.Info().
 		Int("total_files", result.Files).
 		Int64("total_size", result.SizeInBytes).
 		Msg("Completed file statistics")
-	return result, nil
+	return nil
+}
+
+func (c *Cleaner) GetStat() (models.FileDistribution, error) {
+	c.logger.Info().Msg("Fetching file statistics")
+
+	// Get the database instance
+	dbInstance, err := db.GetDB()
+	if err != nil {
+		c.logger.Error().Err(err).Msg("Failed to initialize database")
+		return models.FileDistribution{}, fmt.Errorf("failed to initialize database: %v", err)
+	}
+
+	// Fetch the system info which contains the file statistics
+	var systemInfo models.SystemInfo
+	err = dbInstance.DB().Select(q.Eq("ID", db.SystemInfoId)).First(&systemInfo)
+	if err != nil {
+		c.logger.Error().Err(err).Msg("Failed to fetch system info")
+		return models.FileDistribution{}, err
+	}
+
+	// Return the saved file statistics
+	c.logger.Info().Msg("Successfully retrieved file statistics")
+	return systemInfo.FileStat, nil
 }
 
 func (c *Cleaner) FindSameFiles() ([]models.FileGroupResponse, error) {
@@ -646,7 +627,7 @@ func (c *Cleaner) FindSimilarImages() ([]models.FileGroupResponse, error) {
 	// Group similar images
 	var groups []models.FileGroupResponse
 	groupID := 1
-	processed := make(map[int]bool) // Track processed file IDs
+	processed := make(map[string]bool) // Track processed file IDs
 
 	for i, file1 := range imageFiles {
 		if processed[file1.ID] {
@@ -771,7 +752,7 @@ func (c *Cleaner) FindFilesByType(fileType string) ([]models.FileInfoResponse, e
 }
 
 // MarkFilesForDeletion marks files as deleted in the database based on an array of IDs
-func (c *Cleaner) MarkFilesForDeletion(ids []int) error {
+func (c *Cleaner) MarkFilesForDeletion(ids []string) error {
 	c.logger.Info().Int("file_count", len(ids)).Msg("Starting mark files for deletion")
 	dbInstance, err := db.GetDB()
 	if err != nil {
@@ -784,7 +765,7 @@ func (c *Cleaner) MarkFilesForDeletion(ids []int) error {
 		var fileInfo models.FileInfo
 		err := dbInstance.DB().One("ID", id, &fileInfo)
 		if err != nil {
-			c.logger.Error().Err(err).Int("id", id).Msg("Failed to find file")
+			c.logger.Error().Err(err).Str("id", id).Msg("Failed to find file")
 			pterm.Error.Printfln("Failed to find file with ID %d: %v", id, err)
 			continue
 		}
@@ -795,15 +776,52 @@ func (c *Cleaner) MarkFilesForDeletion(ids []int) error {
 		// Update the record
 		err = dbInstance.DB().Update(&fileInfo)
 		if err != nil {
-			c.logger.Error().Err(err).Int("id", id).Str("path", fileInfo.Path).Msg("Failed to mark file as deleted")
+			c.logger.Error().Err(err).Str("id", id).Str("path", fileInfo.Path).Msg("Failed to mark file as deleted")
 			pterm.Error.Printfln("Failed to mark file ID %d as deleted: %v", id, err)
 		} else {
-			c.logger.Info().Int("id", id).Str("path", fileInfo.Path).Msg("Marked file for deletion")
+			c.logger.Info().Str("id", id).Str("path", fileInfo.Path).Msg("Marked file for deletion")
 			pterm.Success.Printfln("Marked file for deletion: %s", fileInfo.Path)
 		}
 	}
 
 	c.logger.Info().Msg("Completed marking files for deletion")
+	return nil
+}
+
+// RestoreFiles 取消文件的删除标记
+func (c *Cleaner) RestoreFiles(ids []string) error {
+	c.logger.Info().Int("file_count", len(ids)).Msg("Starting restore files operation")
+	dbInstance, err := db.GetDB()
+	if err != nil {
+		c.logger.Error().Err(err).Msg("Failed to initialize database")
+		return fmt.Errorf("failed to initialize database: %v", err)
+	}
+
+	for _, id := range ids {
+		// 查找文件记录
+		var fileInfo models.FileInfo
+		err := dbInstance.DB().One("ID", id, &fileInfo)
+		if err != nil {
+			c.logger.Error().Err(err).Str("id", id).Msg("Failed to find file")
+			pterm.Error.Printfln("Failed to find file with ID %s: %v", id, err)
+			continue
+		}
+
+		// 取消删除标记
+		fileInfo.IsDelete = false
+
+		// 更新记录
+		err = dbInstance.DB().Update(&fileInfo)
+		if err != nil {
+			c.logger.Error().Err(err).Str("id", id).Str("path", fileInfo.Path).Msg("Failed to restore file")
+			pterm.Error.Printfln("Failed to restore file ID %s: %v", id, err)
+		} else {
+			c.logger.Info().Str("id", id).Str("path", fileInfo.Path).Msg("File restored")
+			pterm.Success.Printfln("Restored file: %s", fileInfo.Path)
+		}
+	}
+
+	c.logger.Info().Msg("Completed restoring files")
 	return nil
 }
 
@@ -859,4 +877,47 @@ func (c *Cleaner) DeleteFilesFromSystem(ids []int) error {
 
 	c.logger.Info().Msg("Completed permanent file deletion")
 	return nil
+}
+
+func (c *Cleaner) createFileInfo(fileInfo fs.FileInfo, path string, hash string, previewer *previewer.FilePreviewer) models.FileInfo {
+	// File is new or changed, proceed with processing
+	fileType := utils.GetFileType(path)
+	log.Logger.Debug().Str("path", path).Str("type", fileType).Msg("Determined file type")
+
+	// Calculate icon if it's an image
+	var icon images4.IconT
+	img, err := image.OpenImage(path)
+	if err == nil {
+		icon = images4.Icon(img)
+		img = nil
+		log.Logger.Debug().Str("path", path).Msg("Generated image icon")
+	}
+
+	// Generate preview
+	preview, err := previewer.GeneratePreview(path)
+	if err != nil {
+		log.Logger.Error().
+			Str("module", "preview_generator").
+			Str("file_path", path).
+			Err(err).
+			Msg("failed to generate preview")
+	} else {
+		log.Logger.Debug().
+			Str("path", path).
+			Str("preview", preview).
+			Msg("Generated file preview")
+	}
+
+	// Create or update FileInfo model
+	return models.FileInfo{
+		Name:     fileInfo.Name(),
+		Path:     path,
+		ModTime:  fileInfo.ModTime(),
+		Size:     fileInfo.Size(),
+		Type:     fileType,
+		Hash:     hash,
+		Icon:     icon,
+		Preview:  preview,
+		IsDelete: false,
+	}
 }

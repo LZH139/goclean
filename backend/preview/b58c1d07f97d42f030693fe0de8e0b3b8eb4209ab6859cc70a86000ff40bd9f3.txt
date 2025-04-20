@@ -1,0 +1,20 @@
+Research on optimizing UAV inspection for transmission line bird-nest detection
+Cai Wei1, Xu Shengbing1*, Luo Gan2, Liu Jiongzhi3, Liu Zhihang3
+1 , Guangdong University of technology, Guangzhou
+2 School of Materials and Energy, Guangdong University of technology, Guangzhou
+3 School of Management, Guangdong University of technology, Guangzhou
+*Corresponding author’s Email: xushengbing111@126.com
+Received: ******
+Copyright © 2020 by author(s) and Hans Publishers Inc.
+This work is licensed under the Creative Commons Attribution International License (CC BY).
+Abstract
+Bird damage is one of the critical factors which threaten the stability of China's electric transmission lines. Analyzing the increasing frequency of transmission malfunction owing to birds in recent years, this article is propounding an optimizing principle for UAV (unmanned aerial vehicles) inspection in bird nest detection. For identifying towers, Hough arithmetic is adopted to extract features from UAV images. In these tower-identified areas, through extracting color and texture features, bird nest is recognizable. Moreover, in allusion to inspection omission, SolidWorks contributes to construct three-dimensional simulation models of umbrella-type high-tension towers and bird nests. Therefore, a type of UAV shooting rule is refined to detect nests, which is capable of effectively lowering towers' disruption to test bird nests, and consequently, boosting detection sensitivity.
+Keywords
+nest detection, Hough arithmetic, color detection, texture detection, UAV detection
+输电线路鸟巢识别中的无人机优化巡检研究
+蔡 炜1，徐圣兵1*，罗干2，刘炯志3，刘志杭3
+1广东工业大学 应用数学学院，广州，中国
+2广东工业大学 材料与能源学院，广州，中国
+3广东工业大学 管理学院，广州，中国
+*通讯作者 Email: xushengbing111@126.com
+*脚注。

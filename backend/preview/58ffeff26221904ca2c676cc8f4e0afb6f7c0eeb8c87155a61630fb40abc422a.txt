@@ -1,0 +1,20 @@
+高级程序语言作业上机作业
+刘志杭  18信息管理与信息系统1班  3118004649
+第一次上机作业
+第一题
+题目：写一个判断素数的函数int f(int n)，在主函数中输入一个整数，输出是否是素数的信息
+代码：
+int prime(int m) {
+int i;  // 循环次数
+int k;  // m 的平方根
+// 求平方根，注意sqrt()的参数为 double 类型，这里要强制转换m的类型
+k = (int) sqrt((double) m);
+for (i = 2; i <= k; i++)
+if (m % i == 0)
+break;
+// 如果完成所有循环，那么m为素数
+// 注意最后一次循环，会执行i++，此时 i=k+1，所以有i>k
+if (i > k)
+printf("output: %d是素数。\n", m);
+else
+printf("output: %d不是素数。\n", m);

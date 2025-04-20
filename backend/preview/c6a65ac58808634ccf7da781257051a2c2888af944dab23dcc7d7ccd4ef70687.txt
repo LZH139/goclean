@@ -1,0 +1,20 @@
+3218004247
+18信管（3）班
+黄清梅
+Java实验指导书1-9章练习
+第一章
+//文件名:Hello.java
+public class Hello
+{
+public static void main(String[] args)
+{
+System.out.println("Java 世界欢迎你！");
+}
+}
+第二章
+2.1
+//文件名：InitVar.java
+public class InitVar
+{
+public static void main (String[] args)
+{

@@ -1,0 +1,50 @@
+# import the necessary packages
+from picamera.array import PiRGBArray
+from picamera import PiCamera
+import time
+import cv2
+import numpy
+import RPi.GPIO as GPIO
+
+
+Lmotor1 = 16
+Lmotor2 = 18
+Rmotor1 = 38
+Lmotor2 = 40
+
+GPIO.setmode(GPIO.BOARD)
+GPIO.setup(16, GPIO.OUT)
+GPIO.setup(18, GPIO.OUT)
+GPIO.setup(38, GPIO.OUT)
+GPIO.setup(40, GPIO.OUT)
+
+
+def forward(time):
+    GPIO.output(40,GPIO.HIGH)
+    GPIO.output(18,GPIO.HIGH)
+    GPIO.output(16,GPIO.LOW)
+    GPIO.output(38,GPIO.LOW)
+    time.sleep(time)
+    motorStop()
+
+def reverse(time):
+    GPIO.output(16,GPIO.HIGH)
+    GPIO.output(38,GPIO.HIGH)
+    GPIO.output(18,GPIO.LOW)
+    GPIO.output(40,GPIO.LOW)
+    time.sleep(time)
+    motorStop()
+
+
+def turnLeft(time):
+    GPIO.output(16,GPIO.HIGH)
+    GPIO.output(40,GPIO.HIGH)
+    GPIO.output(18,GPIO.LOW)
+    GPIO.output(38,GPIO.LOW)
+    time.sleep(time)
+    motorStop()
+
+
+
+
+def turnRight(time):

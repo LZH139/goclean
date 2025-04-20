@@ -1,13 +1,15 @@
 import {Button} from "@/components/ui/button";
 import {ArrowLeft} from "lucide-react";
 import {useNavigate} from "react-router-dom";
+import {ReactNode} from "react";
 
 interface HeaderProps {
     title: string;
     onBack?: () => void;
+    children?: ReactNode;
 }
 
-export function Header({title, onBack}: HeaderProps) {
+export function Header({title, onBack, children}: HeaderProps) {
     const navigate = useNavigate();
 
     const handleBack = () => {
@@ -19,7 +21,7 @@ export function Header({title, onBack}: HeaderProps) {
     };
 
     return (
-        <div className="sticky top-0 z-9999 bg-white p-4 border-b">
+        <div className="sticky top-0 z-50 bg-white p-4 border-b">
             <div className="flex items-center px-4">
                 <div className="flex-none">
                     <Button
@@ -36,8 +38,8 @@ export function Header({title, onBack}: HeaderProps) {
                         {title}
                     </h1>
                 </div>
-                <div className="flex-none w-10">
-                    {/* 这是为了平衡左侧按钮宽度，保持标题居中 */}
+                <div className="flex-none w-10 flex items-center justify-end">
+                    {children}
                 </div>
             </div>
         </div>

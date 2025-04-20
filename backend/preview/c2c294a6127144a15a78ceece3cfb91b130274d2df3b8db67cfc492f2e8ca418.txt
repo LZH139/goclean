@@ -1,0 +1,56 @@
+├── __MACOSX/
+│   ├── ._代码库
+│   └── 代码库/
+│       ├── ._.DS_Store
+│       ├── ._TikTokSpider_Go
+│       ├── ._TikTokSpider_Python
+│       ├── ._下载视频信息及视频大致步骤.png
+│       ├── ._字段说明.md
+│       ├── ._字段说明.pdf
+│       ├── ._程序架构.png
+│       ├── TikTokSpider_Go/
+│       │   ├── ._.DS_Store
+│       │   ├── ._internal
+│       │   ├── ._storage
+│       │   ├── ._tools
+│       │   ├── internal/
+│       │   │   ├── ._DataController.go
+│       │   │   └── ._DownloadLinkGetter.go
+│       │   ├── storage/
+│       │   │   └── ._boltdb.go
+│       │   └── tools/
+│       │       └── ._tools.go
+│       └── TikTokSpider_Python/
+│           ├── ._.DS_Store
+│           ├── ._Spider.py
+│           └── ._driver
+└── 代码库/
+    ├── .DS_Store
+    ├── TikTokSpider_Go/
+    │   ├── .DS_Store
+    │   ├── go.mod
+    │   ├── go.sum
+    │   ├── internal/
+    │   │   ├── DataController.go
+    │   │   ├── DownloadLinkGetter.go
+    │   │   ├── Downloader.go
+    │   │   └── Server.go
+    │   ├── main.go
+    │   ├── storage/
+    │   │   ├── boltdb.go
+    │   │   ├── export.go
+    │   │   └── import.go
+    │   └── tools/
+    │       └── tools.go
+    ├── TikTokSpider_Python/
+    │   ├── .DS_Store
+    │   ├── Spider.py
+    │   ├── constant.py
+    │   ├── driver/
+    │   │   ├── chromedriver
+    │   │   └── chromedriver.exe
+    │   └── uname.txt
+    ├── 下载视频信息及视频大致步骤.png
+    ├── 字段说明.md
+    ├── 字段说明.pdf
+    └── 程序架构.png

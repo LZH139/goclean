@@ -24,12 +24,11 @@ export const COLORS = [
 
 export interface Graph {
     files: number
-    size: number
     sizeInBytes: number
-    fileTypeInfos: FileTypeInfo[]
+    fileTypePieData: fileTypePieData[]
 }
 
-export interface FileTypeInfo {
+export interface fileTypePieData {
     extension: string
     files: number
     size: string

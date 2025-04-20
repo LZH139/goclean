@@ -1,0 +1,50 @@
+#!usr/bin/python3
+# coding:utf-8
+
+# BGD 批梯度下降代码实现
+# SGD 随机梯度下降代码实现
+import numpy as np
+import matplotlib.pyplot as plt
+import random
+
+#批梯度下降
+def batchGradientDescent(x, y, theta, alpha, m, maxInteration):
+    list_x1 = []
+    list_x2 = []
+    list_x3 = []
+    x_train = x.transpose()
+    for i in range(0, maxInteration):
+        hypothesis = np.dot(x, theta)
+        # 损失函数
+        loss = hypothesis - y
+        # 下降梯度
+        gradient = np.dot(x_train, loss) / m
+        # 求导之后得到theta
+        theta = theta - alpha * gradient
+
+        list_x1.append(theta[0])
+        list_x2.append(theta[1])
+        list_x3.append(theta[2])
+        print(theta)
+    plt.plot(list_x1)
+    plt.plot(list_x2)
+    plt.plot(list_x3)
+    plt.ylabel('BGD')
+    plt.xlabel('Iteration')
+    plt.show()
+
+    return theta
+
+#随机梯度下降
+def stochasticGradientDescent(x, y, theta, alpha, m, maxInteration):
+    list_x1 = []
+    list_x2 = []
+    list_x3 = []
+    data = []
+    for i in range(4):
+        data.append(i)
+    x_train = x.transpose()
+    for i in range(0, maxInteration):
+        hypothesis = np.dot(x, theta)
+        # 损失函数
+        loss = hypothesis - y

@@ -14,6 +14,8 @@ const (
 	fileInfoBucket = "FileInfo"
 )
 
+const SystemInfoId = "system_info"
+
 // StormDB wraps the Storm database instance
 type StormDB struct {
 	db *storm.DB
@@ -44,6 +46,12 @@ func initStormDB(filename string) (*StormDB, error) {
 	}
 
 	err = db.Init(&models.FileInfo{})
+	if err != nil {
+		db.Close()
+		return nil, fmt.Errorf("failed to create %s bucket: %w", fileInfoBucket, err)
+	}
+
+	err = db.Init(&models.SystemInfo{})
 	if err != nil {
 		db.Close()
 		return nil, fmt.Errorf("failed to create %s bucket: %w", fileInfoBucket, err)

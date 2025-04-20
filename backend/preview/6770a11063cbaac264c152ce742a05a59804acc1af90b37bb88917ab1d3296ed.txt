@@ -1,0 +1,18 @@
+function [ y ] = Prime(uplimit,downlimit )
+    flag = 0;
+    y = [];
+    for i=uplimit:downlimit;
+        flag = 0;
+        for j=2:(i-1);
+            if rem(i,j) == 0;
+                flag = 1;
+                break;
+            end
+        end
+        if flag == 0
+            y = [y,i];
+        end
+    end   
+
+end
+

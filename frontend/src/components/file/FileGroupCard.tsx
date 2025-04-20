@@ -25,13 +25,13 @@ export function FileGroupCard({
                                   showTitle = false, // 默认显示标题
                               }: FileGroupProps) {
     // Manage selected files state within the component
-    const [selectedFiles, setSelectedFiles] = useState<Set<number>>(new Set());
+    const [selectedFiles, setSelectedFiles] = useState<Set<string>>(new Set());
     const [isExpanded, setIsExpanded] = useState<boolean>(false);
     // State to manage the list of files, allowing deletion
     const [files, setFiles] = useState(group.fileInfos);
 
     // Function to toggle file selection
-    const toggleFileSelection = (fileId: number) => {
+    const toggleFileSelection = (fileId: string) => {
         setSelectedFiles(prev => {
             const newSet = new Set(prev);
             if (newSet.has(fileId)) {
@@ -55,7 +55,7 @@ export function FileGroupCard({
             return;
         }
 
-        const newSelected = new Set<number>();
+        const newSelected = new Set<string>();
 
         if (selectionAlgorithm === 'nameLength') {
             // Find the file with the longest name
@@ -216,7 +216,7 @@ export function FileGroupCard({
                                 {files.map((file) => (
                                     <motion.div
                                         key={file.id} // Use file.id for unique key
-                                        className="w-48 h-48 overflow-hidden shrink-0"
+                                        className="w-48 h-48 overflow-hidden shrink-0 rounded-lg"
                                         initial={{scale: 1, opacity: 1}}
                                         animate={{scale: 1, opacity: 1}}
                                         exit={{

@@ -1,0 +1,32 @@
+â””â”€â”€ 2018ÃÀÈüDÌâÂÛÎÄÄ£°å (¿ØÖÆºÅ73156)¡«01.19/
+    â”œâ”€â”€ 2018ÃÀÈüDÌâÂÛÎÄÄ£°å (¿ØÖÆºÅ73156)¡«01.19.aux
+    â”œâ”€â”€ 2018ÃÀÈüDÌâÂÛÎÄÄ£°å (¿ØÖÆºÅ73156)¡«01.19.log
+    â”œâ”€â”€ 2018ÃÀÈüDÌâÂÛÎÄÄ£°å (¿ØÖÆºÅ73156)¡«01.19.md
+    â”œâ”€â”€ 2018ÃÀÈüDÌâÂÛÎÄÄ£°å (¿ØÖÆºÅ73156)¡«01.19.out
+    â”œâ”€â”€ 2018ÃÀÈüDÌâÂÛÎÄÄ£°å (¿ØÖÆºÅ73156)¡«01.19.pdf
+    â”œâ”€â”€ 2018ÃÀÈüDÌâÂÛÎÄÄ£°å (¿ØÖÆºÅ73156)¡«01.19.tex
+    â”œâ”€â”€ 2018ÃÀÈüDÌâÂÛÎÄÄ£°å (¿ØÖÆºÅ73156)¡«01.19.toc
+    â”œâ”€â”€ code/
+    â”‚   â”œâ”€â”€ mcmthesis-matlab1.m
+    â”‚   â””â”€â”€ mcmthesis-sudoku.CPP
+    â”œâ”€â”€ figures/
+    â”‚   â”œâ”€â”€ 0.jpg
+    â”‚   â”œâ”€â”€ as.png
+    â”‚   â”œâ”€â”€ asd.png
+    â”‚   â”œâ”€â”€ mcmthesis-aaa-eps-converted-to.pdf
+    â”‚   â”œâ”€â”€ mcmthesis-aaa.eps
+    â”‚   â”œâ”€â”€ mcmthesis-logo.pdf
+    â”‚   â””â”€â”€ ºÙ.png
+    â”œâ”€â”€ mcmthesis-demo.aux
+    â”œâ”€â”€ mcmthesis-demo.bbl
+    â”œâ”€â”€ mcmthesis-demo.blg
+    â”œâ”€â”€ mcmthesis-demo.log
+    â”œâ”€â”€ mcmthesis-demo.out
+    â”œâ”€â”€ mcmthesis-demo.out.bak
+    â”œâ”€â”€ mcmthesis-demo.pdf
+    â”œâ”€â”€ mcmthesis-demo.synctex.gz
+    â”œâ”€â”€ mcmthesis-demo.tex.bak
+    â”œâ”€â”€ mcmthesis-demo.toc
+    â”œâ”€â”€ mcmthesis.cls
+    â”œâ”€â”€ mcmthesis.dtx
+    â””â”€â”€ texput.log

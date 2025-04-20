@@ -2,6 +2,8 @@ package utils
 
 import (
 	"crypto/md5"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"os"
@@ -233,4 +235,10 @@ func CalculateFileHash(filePath string) (string, error) {
 		return "", err
 	}
 	return fmt.Sprintf("%x", hash.Sum(nil)), nil
+}
+
+func GenerateIDFromPath(path string) string {
+	hash := sha256.New()
+	hash.Write([]byte(path))
+	return hex.EncodeToString(hash.Sum(nil))
 }

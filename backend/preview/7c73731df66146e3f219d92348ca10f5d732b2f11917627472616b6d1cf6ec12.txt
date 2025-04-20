@@ -1,0 +1,63 @@
+└── ��Ԫ���Իع�_�ݶ��½�/
+    ├── .git/
+    │   ├── COMMIT_EDITMSG
+    │   ├── HEAD
+    │   ├── ORIG_HEAD
+    │   ├── config
+    │   ├── description
+    │   ├── hooks/
+    │   │   ├── applypatch-msg.sample
+    │   │   ├── commit-msg.sample
+    │   │   ├── fsmonitor-watchman.sample
+    │   │   ├── post-update.sample
+    │   │   ├── pre-applypatch.sample
+    │   │   ├── pre-commit.sample
+    │   │   ├── pre-push.sample
+    │   │   ├── pre-rebase.sample
+    │   │   ├── pre-receive.sample
+    │   │   ├── prepare-commit-msg.sample
+    │   │   └── update.sample
+    │   ├── index
+    │   ├── info/
+    │   │   └── exclude
+    │   ├── logs/
+    │   │   ├── HEAD
+    │   │   └── refs/
+    │   │       └── heads/
+    │   │           ├── Original
+    │   │           └── master
+    │   ├── objects/
+    │   │   ├── 1d/
+    │   │   │   ├── 00bcc955730306ca1a687aec9d577d427e9cec
+    │   │   │   └── 8efcb2cc1fce36e949bad938518f108ace68ac
+    │   │   ├── 33/
+    │   │   │   └── 404b061251f9abcca1ef117cf8f82f0b43a8c8
+    │   │   ├── 42/
+    │   │   │   └── 4802a39b529e7c4c3ee06ac2dd5089db6a1bb2
+    │   │   ├── 62/
+    │   │   │   └── d3e0af9324ad092daaae3efce3a7eb8ed3e263
+    │   │   ├── 65/
+    │   │   │   └── 6240dc49437750c1fec6e169856bf92040b549
+    │   │   ├── 9f/
+    │   │   │   └── 429927d191b727cf9a5bae034d55d3fb03f51f
+    │   │   ├── af/
+    │   │   │   └── 97e336fc5e973ae81fa3365bec937d6128e25f
+    │   │   ├── dd/
+    │   │   │   └── 4500f233b0a60c262fa62e894a675d70a57ad8
+    │   │   ├── ec/
+    │   │   │   └── 3e8b102472f7b7a0855d52cf181d445240cf7b
+    │   │   ├── info/
+    │   │   └── pack/
+    │   └── refs/
+    │       ├── heads/
+    │       │   ├── Original
+    │       │   └── master
+    │       └── tags/
+    ├── __pycache__/
+    │   └── linearR.cpython-37.pyc
+    ├── data.CSV
+    ├── data.data
+    ├── data.txt
+    ├── data.xlsx
+    ├── lgScript.py
+    └── linearR.py

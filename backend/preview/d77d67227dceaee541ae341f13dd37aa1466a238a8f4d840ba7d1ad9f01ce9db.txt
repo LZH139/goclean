@@ -1,0 +1,50 @@
+正向蝶式差价组合：认购＋认沽
+Copyright ©
+Zheng
+Zhenlong
+61
+反向差期组合（买短卖长）
+一份看涨期权多头与一份期限较长的看涨期权空头的组合，称看涨期权的反向差期组合。
+一份看跌期权多头与一份期限较长的看跌期权空头的组合，称看跌期权的反向差期组合。
+41
+看涨期权的正向差期组合的盈亏状况表
+42
+看涨期权的正向差期组合盈亏
+看涨期权构造的正向差期组合
+43
+Copyright ©
+Zheng
+Zhenlong
+44
+Copyright ©
+Zheng
+Zhenlong
+45
+Copyright ©
+Zheng
+Zhenlong
+46
+Copyright ©
+Zheng
+Zhenlong
+47
+Copyright ©
+Zheng
+Zhenlong
+48
+Copyright ©
+Zheng
+Zhenlong
+49
+差
+期组合（
+Calendar Spreads ）
+差期组合：两份相同协议价格、不同期限的同种期权的不同头寸组成
+差期组合的四种类型
+正向差期组合（买长卖短）
+一份看涨期权多头与一份期限较短的看涨期权空头的组合，称看涨期权的正向差期组合。
+一份看跌期权多头与一份期限较短的看跌期权空头的组合，称看跌期权的正向差期组合。
+40
+认沽期权的反向
+蝶式差价组合
+Copyright ©

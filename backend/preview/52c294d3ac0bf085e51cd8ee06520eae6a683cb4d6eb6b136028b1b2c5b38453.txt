@@ -1,0 +1,50 @@
+MatLab
+--
+二维图形
+一、
+MatLab
+图形窗口概述
+二、基本绘图指令
+三、图形标注
+四、特殊绘图
+三
+、 图形的标注
+（
+3
+）图例
+>> legend('
+aaa','bbb
+',…)
+>> legend('off')
+>> legend('show')
+>> legend('hide')
+三
+、 图形的标注
+（
+4
+）文本框标注
+>> text(5,3,'aaaa')
+>>
+gtext
+('
+aaaa
+‘)
+>>
+gtext
+({'
+aaaa','bbbb
+'})
+>>
+gtext
+({'
+aaaa';'bbbb';'ccc
+'})
+四
+、 特殊绘图
+（
+1
+）柱状图
+>> X=[  ;  ;  ;]
+>> bar(X)  %
+每一行当作一组
+>>

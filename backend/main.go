@@ -5,7 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"goclean/api"
-	"goclean/logger"
+	"goclean/log"
 	"os"
 	"path/filepath"
 )
@@ -19,7 +19,7 @@ const (
 )
 
 func main() {
-	logger.InitDefault()
+	log.InitDefault()
 
 	// 定义命令行参数
 	var (
@@ -42,7 +42,7 @@ func main() {
 
 	// 验证扫描路径是否提供
 	if scanPath == "" {
-		logger.Error().Msg("Scan path is required. Use -p to specify a path.")
+		log.Error().Msg("Scan path is required. Use -p to specify a path.")
 		fmt.Println("Error: Scan path is required. Use -p to specify a path.")
 		showHelp()
 		os.Exit(1)
@@ -51,26 +51,26 @@ func main() {
 	// 验证扫描路径
 	absPath, err := filepath.Abs(scanPath)
 	if err != nil {
-		logger.Fatal().Err(err).Str("path", scanPath).Msg("Error resolving path")
+		log.Fatal().Err(err).Str("path", scanPath).Msg("Error resolving path")
 	}
 
 	// 检查路径是否存在
 	if _, err := os.Stat(absPath); os.IsNotExist(err) {
-		logger.Fatal().Str("path", absPath).Msg("Path does not exist")
+		log.Fatal().Str("path", absPath).Msg("Path does not exist")
 	}
 
 	// 初始化API，传递嵌入的文件系统
 	apiServer := api.NewAPI(absPath, frontendFiles)
 
 	// 输出启动信息
-	logger.Info().Msg("GoClean started")
-	logger.Info().Str("path", absPath).Msg("Scanning path")
-	logger.Info().Str("port", port).Msg("API server running")
-	logger.Info().Str("url", "http://localhost:"+port).Msg("API available at")
+	log.Info().Msg("GoClean started")
+	log.Info().Str("path", absPath).Msg("Scanning path")
+	log.Info().Str("port", port).Msg("API server running")
+	log.Info().Str("url", "http://localhost:"+port).Msg("API available at")
 
 	// 启动API服务器
 	if err := apiServer.Start(port); err != nil {
-		logger.Fatal().Err(err).Msg("Failed to start API server")
+		log.Fatal().Err(err).Msg("Failed to start API server")
 	}
 }
 

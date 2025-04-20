@@ -1,0 +1,17 @@
+用户需求
+免环境配置多语言IDE
+登录
+Log in
+选择语言
+包括但不限于C\C++\Python\html\CSS\JavaScript\Java\C#\PHP
+选择函式库
+例如jQuery、jQuery UI、jQuery Mobile、Bootstrap、YUI、AngularJS、Kendo UI、Backbone、Modernizr
+添加外部资源（支持http格式
+5.功能
+编译
+调试
+保存（到本地
+6.自定义环境配置
+允许用户自定义配置偏门（？）语言环境。
+附：   html在线编译
+html\js\css在线编译

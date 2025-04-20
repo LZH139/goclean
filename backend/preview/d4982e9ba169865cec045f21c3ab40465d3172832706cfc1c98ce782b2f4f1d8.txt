@@ -1,0 +1,20 @@
+Java作业
+说明：手工书写，纸质版，作业上交时间是：12月13日之前按学号收齐统一上交
+1、数组x定义如下
+int x[ ][ ]=new int[3][2]
+则x.length 的值为___________，
+x[0].length 的值为___________。
+2、为将数组myArray的长度由6改为10，现采取以下编码：
+int[] myArray = new int[6];
+myArray = new int[10];
+代码执行后，以下叙述哪项是正确的？
+A. 数组myArray的长度已由6改为10，其中前6个元素的值不变，后4个元素的值为空。
+B. 数组myArray的长度已由6改为10，其中前6个元素的值不变，后4个元素需再经过初始化后才能使用。
+C. 数组myArray的长度已由6改为10，10个元素的值均为空。
+D. 数组myArray的长度没有变化。
+3、public class Test {
+public static void main(String[] args) {
+int x;
+int a[] = { 0, 0, 0, 0, 0, 0 };
+calculate(a, a[5]);
+System.out.println("the value of a[0] is " + a[0]);

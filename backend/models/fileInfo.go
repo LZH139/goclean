@@ -6,7 +6,7 @@ import (
 )
 
 type FileInfo struct {
-	ID      int
+	ID      string `storm:"id"`
 	Name    string
 	Path    string    `storm:"index"`
 	ModTime time.Time `storm:"index"`

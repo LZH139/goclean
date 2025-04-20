@@ -8,7 +8,8 @@ import (
 	"compress/gzip"
 	"encoding/xml"
 	"fmt"
-	"goclean/logger"
+	"goclean/log"
+	"goclean/utils"
 	"image"
 	"image/jpeg"
 	"io"
@@ -150,7 +151,7 @@ func (fp *FilePreviewer) handleZip(filePath string) (string, error) {
 		}
 	}
 
-	return fp.saveTree(root)
+	return fp.saveTree(filePath, root)
 }
 
 func (fp *FilePreviewer) handleRar(filePath string) (string, error) {
@@ -200,7 +201,7 @@ func (fp *FilePreviewer) handleRar(filePath string) (string, error) {
 		}
 	}
 
-	return fp.saveTree(root)
+	return fp.saveTree(filePath, root)
 }
 
 func (fp *FilePreviewer) handle7z(filePath string) (string, error) {
@@ -237,7 +238,7 @@ func (fp *FilePreviewer) handle7z(filePath string) (string, error) {
 		}
 	}
 
-	return fp.saveTree(root)
+	return fp.saveTree(filePath, root)
 }
 
 func (fp *FilePreviewer) handleTarGz(filePath string) (string, error) {
@@ -289,13 +290,7 @@ func (fp *FilePreviewer) handleTarGz(filePath string) (string, error) {
 		}
 	}
 
-	return fp.saveTree(root)
-}
-
-func (fp *FilePreviewer) saveTree(root *TreeNode) (string, error) {
-	var builder strings.Builder
-	fp.buildTree(&builder, root, "", true)
-	return fp.saveText(strings.TrimSpace(builder.String()))
+	return fp.saveTree(filePath, root)
 }
 
 func (fp *FilePreviewer) buildTree(builder *strings.Builder, node *TreeNode, prefix string, isLast bool) {
@@ -343,7 +338,7 @@ func (fp *FilePreviewer) handlePlainText(filePath string) (string, error) {
 	for scanner.Scan() && len(lines) < MaxTextLines {
 		lines = append(lines, scanner.Text())
 	}
-	return fp.saveText(strings.Join(lines, "\n"))
+	return fp.saveText(filePath, strings.Join(lines, "\n"))
 }
 
 func (fp *FilePreviewer) handlePPTX(filePath string) (string, error) {
@@ -413,7 +408,7 @@ func (fp *FilePreviewer) handlePPTX(filePath string) (string, error) {
 							lineCount++
 							if lineCount >= MaxTextLines {
 								rc.Close()
-								return fp.saveText(content.String())
+								return fp.saveText(filePath, content.String())
 							}
 						}
 					}
@@ -429,7 +424,7 @@ func (fp *FilePreviewer) handlePPTX(filePath string) (string, error) {
 	if len(lines) > MaxTextLines {
 		lines = lines[:MaxTextLines]
 	}
-	return fp.saveText(strings.Join(lines, "\n"))
+	return fp.saveText(filePath, strings.Join(lines, "\n"))
 }
 
 func (fp *FilePreviewer) handleEPUB(filePath string) (string, error) {
@@ -449,7 +444,7 @@ func (fp *FilePreviewer) handleEPUB(filePath string) (string, error) {
 
 		lines := strings.Split(content.String(), "\n")
 		if len(lines) >= MaxTextLines {
-			return fp.saveText(strings.Join(lines[:MaxTextLines], "\n"))
+			return fp.saveText(filePath, strings.Join(lines[:MaxTextLines], "\n"))
 		}
 	}
 
@@ -458,7 +453,7 @@ func (fp *FilePreviewer) handleEPUB(filePath string) (string, error) {
 		lines = lines[:MaxTextLines]
 	}
 
-	return fp.saveText(strings.Join(lines, "\n"))
+	return fp.saveText(filePath, strings.Join(lines, "\n"))
 }
 
 type Paragraph struct {
@@ -528,7 +523,7 @@ func (fp *FilePreviewer) handleDocx(filePath string) (string, error) {
 	}
 
 	// Join lines and save
-	return fp.saveText(strings.Join(lines, "\n"))
+	return fp.saveText(filePath, strings.Join(lines, "\n"))
 }
 
 func (fp *FilePreviewer) handleXLSX(filePath string) (string, error) {
@@ -548,7 +543,7 @@ func (fp *FilePreviewer) handleXLSX(filePath string) (string, error) {
 
 			lines := strings.Split(content.String(), "\n")
 			if len(lines) > MaxTextLines {
-				return fp.saveText(strings.Join(lines[:MaxTextLines], "\n"))
+				return fp.saveText(filePath, strings.Join(lines[:MaxTextLines], "\n"))
 			}
 		}
 	}
@@ -557,7 +552,7 @@ func (fp *FilePreviewer) handleXLSX(filePath string) (string, error) {
 	if len(lines) > MaxTextLines {
 		lines = lines[:MaxTextLines]
 	}
-	return fp.saveText(strings.Join(lines, "\n"))
+	return fp.saveText(filePath, strings.Join(lines, "\n"))
 }
 
 func (fp *FilePreviewer) handleImage(filePath string) (string, error) {
@@ -566,7 +561,7 @@ func (fp *FilePreviewer) handleImage(filePath string) (string, error) {
 		return "", err
 	}
 
-	return fp.saveImage(img)
+	return fp.saveImage(filePath, img)
 }
 
 func (fp *FilePreviewer) handleVideo(filePath string) (string, error) {
@@ -606,7 +601,7 @@ func (fp *FilePreviewer) handleVideo(filePath string) (string, error) {
 
 	if err != nil {
 		// 使用 zerolog 记录结构化日志
-		logger.Error().
+		log.Error().
 			Str("filePath", filePath).
 			Str("stderr", stderrBuf.String()). // 记录 ffmpeg 原始错误输出
 			Err(err).
@@ -616,14 +611,14 @@ func (fp *FilePreviewer) handleVideo(filePath string) (string, error) {
 
 	img, _, err := image.Decode(buf)
 	if err != nil {
-		logger.Error().
+		log.Error().
 			Str("filePath", filePath).
 			Err(err).
 			Msg("图片解码失败")
 		return "", fmt.Errorf("image decode error: %w", err)
 	}
 
-	return fp.saveImage(img)
+	return fp.saveImage(filePath, img)
 }
 
 func (fp *FilePreviewer) handlePDF(filePath string) (string, error) {
@@ -638,11 +633,11 @@ func (fp *FilePreviewer) handlePDF(filePath string) (string, error) {
 		return "", err
 	}
 
-	return fp.saveImage(img)
+	return fp.saveImage(filePath, img)
 }
 
-func (fp *FilePreviewer) saveImage(img image.Image) (string, error) {
-	uniqueID := uuid.New().String()
+func (fp *FilePreviewer) saveImage(path string, img image.Image) (string, error) {
+	uniqueID := utils.GenerateIDFromPath(path)
 	previewFileName := uniqueID + ".jpg"
 	previewFilePath := filepath.Join(fp.PreviewPath, previewFileName)
 
@@ -679,8 +674,8 @@ func (fp *FilePreviewer) saveImage(img image.Image) (string, error) {
 	return previewFileName, nil
 }
 
-func (fp *FilePreviewer) saveText(text string) (string, error) {
-	uniqueID := uuid.New().String()
+func (fp *FilePreviewer) saveText(path string, text string) (string, error) {
+	uniqueID := utils.GenerateIDFromPath(path)
 	previewFileName := uniqueID + ".txt"
 	previewFilePath := filepath.Join(fp.PreviewPath, previewFileName)
 
@@ -696,6 +691,12 @@ func (fp *FilePreviewer) saveText(text string) (string, error) {
 	}
 
 	return previewFileName, nil
+}
+
+func (fp *FilePreviewer) saveTree(filePath string, root *TreeNode) (string, error) {
+	var builder strings.Builder
+	fp.buildTree(&builder, root, "", true)
+	return fp.saveText(filePath, strings.TrimSpace(builder.String()))
 }
 
 // PreviewSize defines the maximum dimension for the preview image

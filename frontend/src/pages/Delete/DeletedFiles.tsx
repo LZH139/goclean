@@ -71,7 +71,7 @@ export default function SimilarImagePage() {
 
                 {showEmptyMessage && (
                     <div className="flex items-center justify-center h-64">
-                        <p className="text-gray-500">No similar files found</p>
+                        <p className="text-gray-500">No deleted files found</p>
                     </div>
                 )}
 

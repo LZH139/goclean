@@ -1,0 +1,50 @@
+#!/usr/bin/env python
+# -*- coding: utf-8 -*-
+# @Time    : 2021/4/26 8:14 下午
+# @Author  : Zhihang Liu
+# @Email   : 1391546705@qq.com
+# @File    : bigdata.py
+
+import abc
+import sys
+import logging
+import datetime
+
+from pyecharts.faker import Faker
+from pymongo import MongoClient
+from pyecharts.charts import Bar, Bar3D, Scatter3D, HeatMap
+from pyecharts.charts import Page
+from pyecharts import options as opts
+from pyecharts.globals import ThemeType
+from pyecharts.charts.chart import Chart
+
+# Initialization log
+logger = logging.getLogger()
+formatter = logging.Formatter('%(asctime)s %(levelname)-8s: %(message)s')
+console_handler = logging.StreamHandler(sys.stdout)
+console_handler.formatter = formatter
+logger.addHandler(console_handler)
+
+# Initialize Mongo database connection, you can get data by TABLE
+conn = MongoClient('127.0.0.1', 27017)
+db = conn["bigdata"]
+table = db["data"]
+
+
+class Direction:
+    def __init__(self):
+        pass
+
+    @abc.abstractmethod
+    def generate_pic1(self) -> Chart:
+        pass
+
+    @abc.abstractmethod
+    def generate_pic2(self) -> Chart:
+        pass
+
+    @abc.abstractmethod
+    def generate_pic3(self) -> Chart:
+        pass
+
+    @abc.abstractmethod

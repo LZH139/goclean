@@ -1,0 +1,25 @@
+└── AJspLoginDemo/
+    ├── .classpath
+    ├── .project
+    ├── .settings/
+    │   ├── .jsdtscope
+    │   ├── org.eclipse.jdt.core.prefs
+    │   ├── org.eclipse.wst.common.component
+    │   ├── org.eclipse.wst.common.project.facet.core.xml
+    │   ├── org.eclipse.wst.jsdt.ui.superType.container
+    │   └── org.eclipse.wst.jsdt.ui.superType.name
+    ├── WebContent/
+    │   ├── META-INF/
+    │   │   └── MANIFEST.MF
+    │   ├── WEB-INF/
+    │   │   ├── lib/
+    │   │   └── web.xml
+    │   ├── dologin.jsp
+    │   ├── login-failure.jsp
+    │   ├── login-success.jsp
+    │   └── login.jsp
+    ├── assets/
+    │   └── logo.png
+    ├── build/
+    │   └── classes/
+    └── src/

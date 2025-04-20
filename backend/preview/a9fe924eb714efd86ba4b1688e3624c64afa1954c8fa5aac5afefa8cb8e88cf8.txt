@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+- phpMyAdmin XML Dump
+- version 4.7.7
+- https://www.phpmyadmin.net
+-
+- Host: localhost:3306
+- Generation Time: 2018-06-30 13:08:41
+- 服务器版本： 5.5.59-cll-lve
+- PHP Version: 5.6.30
+-->
+
+<pma_xml_export version="1.0" xmlns:pma="https://www.phpmyadmin.net/some_doc_url/">
+    <!--
+    - Structure schemas
+    -->
+    <pma:structure_schemas>
+        <pma:database name="gjlhosnx_timecapsule" collation="latin1_swedish_ci" charset="latin1">
+            <pma:table name="tiuser">
+                CREATE TABLE `tiuser` (
+                  `tid` int(11) NOT NULL AUTO_INCREMENT,
+                  `tiname` text CHARACTER SET utf8 NOT NULL,
+                  `tipassword` text CHARACTER SET utf8 NOT NULL,
+                  `tiphone` text CHARACTER SET utf8 NOT NULL,
+                  `tiemail` text CHARACTER SET utf8 NOT NULL,
+                  `tichangetime` text CHARACTER SET utf8 NOT NULL,
+                  `tiheadpicture` text CHARACTER SET utf8 NOT NULL,
+                  PRIMARY KEY (`tid`)
+                ) ENGINE=MyISAM AUTO_INCREMENT=24 DEFAULT CHARSET=latin1;
+            </pma:table>
+        </pma:database>
+    </pma:structure_schemas>
+
+    <!--
+    - Database: 'gjlhosnx_timecapsule'
+    -->
+    <database name="gjlhosnx_timecapsule">
+        <!-- 表 tiuser -->
+        <table name="tiuser">
+            <column name="tid">2</column>
+            <column name="tiname">L</column>
+            <column name="tipassword">3bced3a3e4f5407bd81ae8b6f52f0a8f</column>
+            <column name="tiphone">13331234567</column>
+            <column name="tiemail">1391546705@qq.com</column>
+            <column name="tichangetime">2018-03-18 15:35:22</column>
+            <column name="tiheadpicture">1</column>
+        </table>
+        <table name="tiuser">
+            <column name="tid">17</column>
+            <column name="tiname">造盆</column>

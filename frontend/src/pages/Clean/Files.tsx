@@ -2,10 +2,14 @@ import {useState, useEffect} from "react";
 import {useLocation} from "react-router-dom";
 import {FilePreview} from "../../components/file/FilePreview.tsx";
 import {FileInfo} from "@/types/file.ts";
-import {Header} from "../../components/file/Header"; // 导入刚创建的Header组件
+import {Header} from "../../components/file/Header";
+import {Trash2} from "lucide-react";
+import {Button} from "@/components/ui/button.tsx";
+import {cn} from "@/lib/utils.ts";
+import {motion, AnimatePresence} from "framer-motion";
 
 export default function FilesPage() {
-    const [selectedFiles, setSelectedFiles] = useState<Set<number>>(new Set());
+    const [selectedFiles, setSelectedFiles] = useState<Set<string>>(new Set());
     const [files, setFiles] = useState<FileInfo[]>([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string>("");
@@ -53,7 +57,7 @@ export default function FilesPage() {
         fetchFiles();
     }, [extension]);
 
-    const toggleFileSelection = (fileId: number) => {
+    const toggleFileSelection = (fileId: string) => {
         const newSelected = new Set(selectedFiles);
         if (newSelected.has(fileId)) {
             newSelected.delete(fileId);
@@ -63,18 +67,54 @@ export default function FilesPage() {
         setSelectedFiles(newSelected);
     };
 
+    const handleDelete = async () => {
+        if (selectedFiles.size === 0) return;
+
+        try {
+            await fetch("/api/mark-for-deletion", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                },
+                body: JSON.stringify({
+                    fileIds: Array.from(selectedFiles),
+                }),
+            });
+
+            // Filter out deleted files
+            setFiles(files.filter(file => !selectedFiles.has(file.id)));
+            setSelectedFiles(new Set());
+        } catch (error) {
+            console.error("Error deleting files:", error);
+            setError("Failed to delete files");
+        }
+    };
+
     const showContent = !loading && !error && files.length > 0;
     const showEmptyMessage = !loading && !error && files.length === 0;
-
-    // 动态计算标题
     const pageTitle = extension ? `${extension.toUpperCase()} Files` : "Files";
+    const hasSelectedFiles = selectedFiles.size > 0;
 
     return (
         <div className="min-h-screen flex flex-col">
             {/* Header */}
-            <Header title={pageTitle}/>
+            <Header title={pageTitle}>
+                {hasSelectedFiles && (
+                    <Button
+                        variant="ghost"
+                        size="sm"
+                        className={cn(
+                            "text-red-600 hover:bg-red-200",
+                            !hasSelectedFiles && "cursor-default"
+                        )}
+                        onClick={handleDelete}
+                    >
+                        <Trash2 className="h-4 w-4 text-red-600"/>
+                    </Button>
+                )}
+            </Header>
 
-            {/* 内容区域 */}
+            {/* Content Area */}
             <div className="flex-1 w-full flex flex-col items-center pt-4">
                 {loading && (
                     <div className="flex-1 flex items-center justify-center">
@@ -108,15 +148,29 @@ export default function FilesPage() {
                     <div className="w-full">
                         <div
                             className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 justify-items-center">
-                            {files.map((file) => (
-                                <div key={file.id} className="w-full aspect-square">
-                                    <FilePreview
-                                        file={file}
-                                        isSelected={selectedFiles.has(file.id)}
-                                        onToggleSelection={() => toggleFileSelection(file.id)}
-                                    />
-                                </div>
-                            ))}
+                            <AnimatePresence>
+                                {files.map((file) => (
+                                    <motion.div
+                                        key={file.id}
+                                        className="w-full aspect-square"
+                                        initial={{scale: 1, opacity: 1}}
+                                        animate={{scale: 1, opacity: 1}}
+                                        exit={{
+                                            scale: 0,
+                                            opacity: 0,
+                                            transition: {duration: 0.2, ease: "easeInOut"},
+                                        }}
+                                        layout
+                                        transition={{layout: {duration: 0.3, ease: "easeInOut"}}}
+                                    >
+                                        <FilePreview
+                                            file={file}
+                                            isSelected={selectedFiles.has(file.id)}
+                                            onToggleSelection={() => toggleFileSelection(file.id)}
+                                        />
+                                    </motion.div>
+                                ))}
+                            </AnimatePresence>
                         </div>
                     </div>
                 )}
