@@ -1,20 +1,15 @@
-// boltdb.go
 package db
 
 import (
 	"fmt"
+	"goclean/config"
+	"os"
+	"path/filepath"
 	"sync"
 
 	"github.com/asdine/storm/v3"
 	"goclean/models"
 )
-
-const (
-	defaultDBFile  = "goclean.db"
-	fileInfoBucket = "FileInfo"
-)
-
-const SystemInfoId = "system_info"
 
 // StormDB wraps the Storm database instance
 type StormDB struct {
@@ -29,7 +24,7 @@ var once sync.Once
 func GetDB() (*StormDB, error) {
 	var err error
 	once.Do(func() {
-		instance, err = initStormDB(defaultDBFile)
+		instance, err = initStormDB(config.DefaultDBFile)
 	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to initialize database: %w", err)
@@ -39,6 +34,12 @@ func GetDB() (*StormDB, error) {
 
 // initStormDB initializes the Storm database
 func initStormDB(filename string) (*StormDB, error) {
+	// Ensure the directory exists
+	dir := filepath.Dir(filename)
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return nil, fmt.Errorf("failed to create database directory %s: %w", dir, err)
+	}
+
 	// Open or create database file
 	db, err := storm.Open(filename)
 	if err != nil {
@@ -48,13 +49,13 @@ func initStormDB(filename string) (*StormDB, error) {
 	err = db.Init(&models.FileInfo{})
 	if err != nil {
 		db.Close()
-		return nil, fmt.Errorf("failed to create %s bucket: %w", fileInfoBucket, err)
+		return nil, fmt.Errorf("failed to create models.FileInfo{} bucket: %w", err)
 	}
 
 	err = db.Init(&models.SystemInfo{})
 	if err != nil {
 		db.Close()
-		return nil, fmt.Errorf("failed to create %s bucket: %w", fileInfoBucket, err)
+		return nil, fmt.Errorf("failed to create models.FileInfo{} bucket: %w", err)
 	}
 
 	return &StormDB{

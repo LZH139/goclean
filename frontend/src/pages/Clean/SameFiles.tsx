@@ -1,14 +1,20 @@
-import {useState, useEffect} from "react";
-import {AnimatePresence} from "framer-motion";
-import {FileGroupCard} from "../../components/file/FileGroupCard.tsx";
-import {FileGroup} from "@/types/file.ts";
-import {Header} from "@/components/file/Header.tsx";
+import { useState, useEffect, useRef } from "react";
+import { AnimatePresence } from "framer-motion";
+import { FileGroupCard } from "../../components/file/FileGroupCard.tsx";
+import { FileGroup } from "@/types/file.ts";
+import { Header } from "@/components/file/Header.tsx";
 
 export default function SameFilePage() {
-    const [fileGroups, setFileGroups] = useState<FileGroup[]>([]);
+    const [fileGroups, setFileGroups] = useState<FileGroup[]>([]); // 存储所有文件组
+    const [filesToShow, setFilesToShow] = useState<FileGroup[]>([]); // 存储当前渲染的文件组
     const [deletedGroups, setDeletedGroups] = useState<Set<number>>(new Set());
-    const [loading, setLoading] = useState(true);
-    const [error, setError] = useState<string>("");
+    const [currentPage, setCurrentPage] = useState(1); // 当前页码
+    const [loading, setLoading] = useState(true); // 初始加载状态
+    const [loadingMore, setLoadingMore] = useState(false); // 加载更多时的状态
+    const [error, setError] = useState<string>(""); // 错误信息
+    const observerRef = useRef<HTMLDivElement>(null); // 用于 IntersectionObserver 的哨兵元素
+
+    const PAGE_SIZE = 10; // 每页显示的文件组数量
 
     // Fetch duplicate file groups from the backend
     useEffect(() => {
@@ -27,12 +33,15 @@ export default function SameFilePage() {
                     throw new Error("Failed to fetch duplicate files");
                 }
 
-                const {data, error} = await response.json();
+                const { data, error } = await response.json();
                 if (error) {
                     throw new Error(error);
                 }
 
                 setFileGroups(data || []);
+                // 初始显示第一页数据
+                setFilesToShow((data || []).slice(0, PAGE_SIZE));
+                setCurrentPage(1);
             } catch (err) {
                 setError(err instanceof Error ? err.message : "Error fetching duplicate files");
                 console.error(err);
@@ -44,21 +53,72 @@ export default function SameFilePage() {
         fetchDuplicates();
     }, []);
 
-    const handleDeleteGroup = (groupId: number) => {
-        setDeletedGroups(new Set(deletedGroups).add(groupId));
+    // 设置 IntersectionObserver 监听页面底部，提前触发加载
+    useEffect(() => {
+        if (!observerRef.current || loading || error || fileGroups.length === 0) return;
+
+        const observer = new IntersectionObserver(
+            (entries) => {
+                if (entries[0].isIntersecting && !loadingMore) {
+                    // 用户滚动到距离底部 500px 时，加载下一页
+                    loadMoreFiles();
+                }
+            },
+            {
+                rootMargin: "500px", // 提前 500px 触发加载
+                threshold: 0, // 哨兵元素刚进入扩展区域时触发
+            }
+        );
+
+        observer.observe(observerRef.current);
+
+        return () => {
+            if (observerRef.current) {
+                observer.unobserve(observerRef.current);
+            }
+        };
+    }, [fileGroups, loading, loadingMore, error]);
+
+    // 加载更多文件的函数
+    const loadMoreFiles = () => {
+        if (filesToShow.length >= fileGroups.length) {
+            // 没有更多数据
+            return;
+        }
+
+        setLoadingMore(true);
+        const nextPage = currentPage + 1;
+        const startIndex = currentPage * PAGE_SIZE;
+        const endIndex = nextPage * PAGE_SIZE;
+        const nextFiles = fileGroups.slice(startIndex, endIndex);
+
+        // 直接追加下一页数据
+        setFilesToShow((prev) => [...prev, ...nextFiles]);
+        setCurrentPage(nextPage);
+        setLoadingMore(false);
     };
 
+    const handleDeleteGroup = (groupId: number) => {
+        const newDeletedGroups = new Set(deletedGroups).add(groupId);
+        setDeletedGroups(newDeletedGroups);
+
+        // 更新文件组列表，过滤掉已删除的组
+        const remainingGroups = fileGroups.filter((group) => !newDeletedGroups.has(group.id));
+        setFileGroups(remainingGroups);
+        // 重新计算当前显示的文件组（保持分页）
+        setFilesToShow(remainingGroups.slice(0, currentPage * PAGE_SIZE));
+    };
 
     const showContent = !loading && !error && fileGroups.length > 0;
     const showEmptyMessage = !loading && !error && fileGroups.length === 0;
+    const hasMoreFiles = filesToShow.length < fileGroups.length;
 
     return (
         <div className="min-h-screen flex flex-col">
             {/* Header */}
-            <Header title={"Same Files"}/>
+            <Header title={"Same Files"} />
 
             <div className="container mx-auto p-6 relative min-h-screen">
-
                 {loading && (
                     <div className="flex items-center justify-center h-64">
                         <p className="text-gray-500">Loading...</p>
@@ -78,23 +138,25 @@ export default function SameFilePage() {
                 )}
 
                 {showContent && (
-                    <>
-                        <div className="space-y-6">
-                            <AnimatePresence>
-                                {fileGroups
-                                    .filter((group: FileGroup) => !deletedGroups.has(group.id))
-                                    .map((group: FileGroup) => (
-                                        <FileGroupCard
-                                            key={group.id}
-                                            group={group}
-                                            onDeleteGroup={handleDeleteGroup}
-                                            selectionAlgorithm={"nameLength"}
-                                        />
-                                    ))}
-                            </AnimatePresence>
-                        </div>
+                    <div className="space-y-6">
+                        <AnimatePresence>
+                            {filesToShow
+                                .filter((group: FileGroup) => !deletedGroups.has(group.id))
+                                .map((group: FileGroup) => (
+                                    <FileGroupCard
+                                        key={group.id}
+                                        group={group}
+                                        onDeleteGroup={handleDeleteGroup}
+                                        selectionAlgorithm={"nameLength"}
+                                    />
+                                ))}
+                        </AnimatePresence>
+                    </div>
+                )}
 
-                    </>
+                {/* 哨兵元素，用于触发懒加载 */}
+                {showContent && hasMoreFiles && (
+                    <div ref={observerRef} className="h-1 w-full"></div>
                 )}
             </div>
         </div>

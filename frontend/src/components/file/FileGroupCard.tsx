@@ -211,30 +211,32 @@ export function FileGroupCard({
 
                 <CardContent className="p-4">
                     <ScrollArea className="w-full whitespace-nowrap pb-4">
-                        <div className="flex w-max gap-4 p-4">
-                            <AnimatePresence>
-                                {files.map((file) => (
-                                    <motion.div
-                                        key={file.id} // Use file.id for unique key
-                                        className="w-48 h-48 overflow-hidden shrink-0 rounded-lg"
-                                        initial={{scale: 1, opacity: 1}}
-                                        animate={{scale: 1, opacity: 1}}
-                                        exit={{
-                                            scale: 0,
-                                            opacity: 0,
-                                            transition: {duration: 0.2, ease: "easeInOut"}
-                                        }}
-                                        layout // Enable layout animation for sliding effect
-                                        transition={{layout: {duration: 0.3, ease: "easeInOut"}}}
-                                    >
-                                        <FilePreview
-                                            file={file}
-                                            isSelected={selectedFiles.has(file.id)}
-                                            onToggleSelection={() => toggleFileSelection(file.id)}
-                                        />
-                                    </motion.div>
-                                ))}
-                            </AnimatePresence>
+                        <div className="relative min-h-56 max-h-56 flex flex-wrap">
+                            <div className="w-full flex gap-4 p-4">
+                                <AnimatePresence mode="popLayout">
+                                    {files.map((file) => (
+                                        <motion.div
+                                            key={file.id} // Use file.id for unique key
+                                            className="w-48 h-48 overflow-hidden shrink-0 rounded-lg"
+                                            initial={{scale: 1, opacity: 1}}
+                                            animate={{scale: 1, opacity: 1}}
+                                            exit={{
+                                                scale: 0,
+                                                opacity: 0,
+                                                transition: {duration: 0.2, ease: "easeInOut"}
+                                            }}
+                                            layout // Enable layout animation for sliding effect
+                                            transition={{layout: {duration: 0.3, ease: "easeInOut"}}}
+                                        >
+                                            <FilePreview
+                                                file={file}
+                                                isSelected={selectedFiles.has(file.id)}
+                                                onToggleSelection={() => toggleFileSelection(file.id)}
+                                            />
+                                        </motion.div>
+                                    ))}
+                                </AnimatePresence>
+                            </div>
                         </div>
                         <ScrollBar orientation="horizontal"/>
                     </ScrollArea>

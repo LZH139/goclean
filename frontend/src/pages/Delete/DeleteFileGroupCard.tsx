@@ -1,19 +1,18 @@
 import {Card, CardContent} from "@/components/ui/card.tsx";
 import {Button} from "@/components/ui/button.tsx";
 import {ScrollArea, ScrollBar} from "@/components/ui/scroll-area.tsx";
-import {ChevronDown,  RotateCcw, CheckSquare, Square, Trash2} from "lucide-react";
+import {ChevronDown, RotateCcw, CheckSquare, Square, Trash2} from "lucide-react";
 import {cn} from "@/lib/utils.ts";
 import {motion, AnimatePresence} from "framer-motion";
 import {DirectoryTree} from "@/components/file/DirectoryTree.tsx";
 import {FilePreview} from "@/components/file/FilePreview";
 import {FileGroup} from "@/types/file.ts";
-import {useState} from "react";
+import {useState, useEffect} from "react";
 import {formatFileSize} from "@/pages/untils/utils.tsx";
 
 interface FileGroupProps {
     group: FileGroup;
     onDeleteGroup: (id: number) => void;
-    selectionAlgorithm?: 'size' | 'nameLength' | 'none';
 }
 
 export function DeleteFileGroupCard({
@@ -24,7 +23,9 @@ export function DeleteFileGroupCard({
     const [isExpanded, setIsExpanded] = useState<boolean>(false);
     const [files, setFiles] = useState(group.fileInfos);
     const [isAllSelected, setIsAllSelected] = useState<boolean>(false);
-    const [animationType, setAnimationType] = useState<'restore' | 'delete' | null>(null);
+    const [animationType, setAnimationType] = useState<'restore' | 'delete'>('restore');
+    const [filesToRemove, setFilesToRemove] = useState<Set<string>>(new Set());
+    const [showDeleteConfirm, setShowDeleteConfirm] = useState<boolean>(false);
 
     const toggleFileSelection = (fileId: string) => {
         setSelectedFiles(prev => {
@@ -50,25 +51,48 @@ export function DeleteFileGroupCard({
 
     const handleRestore = () => {
         setAnimationType('restore');
-        const updatedFiles = files.filter(file => !selectedFiles.has(file.id));
-        setFiles(updatedFiles);
-        setSelectedFiles(new Set());
-        setIsAllSelected(false);
-        if (updatedFiles.length === 0) {
-            onDeleteGroup(group.id);
-        }
+        setFilesToRemove(new Set(selectedFiles));
     };
 
     const handleDelete = () => {
-        setAnimationType('delete');
-        const updatedFiles = files.filter(file => !selectedFiles.has(file.id));
-        setFiles(updatedFiles);
-        setSelectedFiles(new Set());
-        setIsAllSelected(false);
-        if (updatedFiles.length === 0) {
-            onDeleteGroup(group.id);
-        }
+        setShowDeleteConfirm(true);
     };
+
+    const confirmDelete = () => {
+        setAnimationType('delete');
+        setFilesToRemove(new Set(selectedFiles));
+        setShowDeleteConfirm(false);
+    };
+
+    const cancelDelete = () => {
+        setShowDeleteConfirm(false);
+    };
+
+    useEffect(() => {
+        if (filesToRemove.size > 0) {
+            const updatedFiles = files.filter(file => !filesToRemove.has(file.id));
+
+            const animationTimeout = setTimeout(() => {
+                setFiles(updatedFiles);
+                setSelectedFiles(prev => {
+                    const newSelection = new Set(prev);
+                    filesToRemove.forEach(id => newSelection.delete(id));
+                    return newSelection;
+                });
+                setFilesToRemove(new Set());
+
+                if (updatedFiles.length === 0) {
+                    setTimeout(() => onDeleteGroup(group.id), 600);
+                }
+            }, 300);
+
+            return () => clearTimeout(animationTimeout);
+        }
+    }, [filesToRemove, files, onDeleteGroup, group.id]);
+
+    useEffect(() => {
+        setIsAllSelected(selectedFiles.size > 0 && selectedFiles.size === files.length);
+    }, [selectedFiles, files]);
 
     const totalSizeInBytes = files.reduce((sum, file) => sum + (file.sizeInBytes || 0), 0);
 
@@ -131,63 +155,55 @@ export function DeleteFileGroupCard({
                 </div>
                 <CardContent className="p-4">
                     <ScrollArea className="w-full whitespace-nowrap pb-4">
-                        <div className="flex w-max gap-4 p-4">
-                            <AnimatePresence mode="popLayout">
-                                {files.map((file) => {
-                                    const isSelected = selectedFiles.has(file.id);
+                        <div className="relative min-h-56 max-h-56 flex flex-wrap">
+                            <div className="w-full flex gap-4 p-4">
+                                <AnimatePresence mode="popLayout">
+                                    {files.map((file) => {
+                                        const isSelected = selectedFiles.has(file.id);
+                                        const isMarkedForRemoval = filesToRemove.has(file.id);
 
-                                    // Determine exit animation based on animation type and selection status
-                                    let exitAnimation = {};
-
-                                    if (animationType === 'restore' && isSelected) {
-                                        // New restore animation with spring
-                                        exitAnimation = {
-                                            scale: 1.5,
-                                            opacity: 0,
-                                            transition: {
-                                                scale: { type: "spring", stiffness: 100, damping: 15 },
-                                                opacity: { duration: 0.5, ease: "easeOut" }
+                                        let exitAnimation = {};
+                                        if (isMarkedForRemoval) {
+                                            if (animationType === 'restore') {
+                                                exitAnimation = {
+                                                    scale: 1.5,
+                                                    opacity: 0,
+                                                    transition: {
+                                                        scale: {type: "spring", stiffness: 200, damping: 20},
+                                                        opacity: {duration: 0.2, ease: "easeOut"}
+                                                    }
+                                                };
+                                            } else {
+                                                exitAnimation = {
+                                                    scale: 0,
+                                                    opacity: 0,
+                                                    transition: {
+                                                        scale: {type: "spring", stiffness: 200, damping: 20},
+                                                        transition: {duration: 0.2, ease: "easeInOut"}
+                                                    }
+                                                };
                                             }
-                                        };
-                                    } else if (animationType === 'delete' && isSelected) {
-                                        // Original delete animation
-                                        exitAnimation = {
-                                            scale: 0.3,
-                                            opacity: 0,
-                                            rotate: 180,
-                                            x: Math.random() * 100 - 50,
-                                            y: Math.random() * 100 - 50,
-                                            transition: {duration: 0.5, ease: "easeIn"}
-                                        };
-                                    } else {
-                                        // Default exit animation
-                                        exitAnimation = {
-                                            y: -100,
-                                            opacity: 0,
-                                            rotate: -15,
-                                            transition: {duration: 0.4, ease: "easeOut"}
-                                        };
-                                    }
+                                        }
 
-                                    return (
-                                        <motion.div
-                                            key={file.id}
-                                            className="w-48 h-48 overflow-hidden shrink-0"
-                                            initial={{scale: 1, opacity: 1}}
-                                            animate={{scale: 1, opacity: 1}}
-                                            exit={exitAnimation}
-                                            layout
-                                            transition={{layout: {duration: 0.3, ease: "easeInOut"}}}
-                                        >
-                                            <FilePreview
-                                                file={file}
-                                                isSelected={isSelected}
-                                                onToggleSelection={() => toggleFileSelection(file.id)}
-                                            />
-                                        </motion.div>
-                                    );
-                                })}
-                            </AnimatePresence>
+                                        return (
+                                            <motion.div
+                                                key={file.id}
+                                                className="w-48 h-48 overflow-hidden shrink-0 rounded-lg"
+                                                initial={{scale: 1, opacity: 1}}
+                                                animate={{scale: 1, opacity: 1}}
+                                                exit={exitAnimation}
+                                                transition={{layout: {duration: 0.3, ease: "easeInOut"}}}
+                                            >
+                                                <FilePreview
+                                                    file={file}
+                                                    isSelected={isSelected && !isMarkedForRemoval}
+                                                    onToggleSelection={() => toggleFileSelection(file.id)}
+                                                />
+                                            </motion.div>
+                                        );
+                                    })}
+                                </AnimatePresence>
+                            </div>
                         </div>
                         <ScrollBar orientation="horizontal"/>
                     </ScrollArea>
@@ -221,6 +237,52 @@ export function DeleteFileGroupCard({
                     </AnimatePresence>
                 </CardContent>
             </Card>
+            <AnimatePresence>
+                {showDeleteConfirm && (
+                    <motion.div
+                        className="fixed inset-0 bg-black/50 flex items-center justify-center z-50"
+                        initial={{opacity: 0}}
+                        animate={{opacity: 1}}
+                        exit={{opacity: 0}}
+                        transition={{duration: 0.2}}
+                        onClick={cancelDelete}
+                    >
+                        <motion.div
+                            className="bg-white rounded-lg p-6 max-w-sm w-full shadow-xl"
+                            initial={{scale: 0.8, opacity: 0}}
+                            animate={{scale: 1, opacity: 1}}
+                            exit={{scale: 0.8, opacity: 0}}
+                            transition={{duration: 0.2}}
+                            onClick={(e) => e.stopPropagation()}
+                        >
+                            <h3 className="text-lg font-semibold text-gray-800 mb-2">
+                                Confirm Delete
+                            </h3>
+                            <p className="text-sm text-gray-600 mb-6">
+                                Are you sure you want to permanently delete {selectedFiles.size} selected {selectedFiles.size === 1 ? "file" : "files"}?
+                            </p>
+                            <div className="flex justify-end gap-2">
+                                <Button
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={cancelDelete}
+                                    className="text-gray-600 hover:text-gray-800"
+                                >
+                                    Cancel
+                                </Button>
+                                <Button
+                                    variant="destructive"
+                                    size="sm"
+                                    onClick={confirmDelete}
+                                    className="bg-red-600 hover:bg-red-700 text-white"
+                                >
+                                    Delete
+                                </Button>
+                            </div>
+                        </motion.div>
+                    </motion.div>
+                )}
+            </AnimatePresence>
         </motion.div>
     );
 }

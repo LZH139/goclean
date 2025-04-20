@@ -48,6 +48,7 @@ frontend/.parcel-cache/
 # ========================
 /backend/goclean.db
 /backend/*.db
+/backend/goc/
 
 # ========================
 # 前端依赖锁定文件（可选）

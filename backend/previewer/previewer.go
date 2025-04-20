@@ -8,12 +8,12 @@ import (
 	"compress/gzip"
 	"encoding/xml"
 	"fmt"
+	"goclean/config"
 	"goclean/log"
 	"goclean/utils"
 	"image"
 	"image/jpeg"
 	"io"
-	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -24,16 +24,9 @@ import (
 	"github.com/disintegration/imaging"
 	"github.com/gabriel-vasile/mimetype"
 	"github.com/gen2brain/go-fitz"
-	"github.com/google/uuid"
 	"github.com/nwaples/rardecode"
 	"github.com/tealeg/xlsx"
 	ffmpeg "github.com/u2takey/ffmpeg-go"
-)
-
-const (
-	PreviewSize  = 128 // 预览图片尺寸
-	JPEGQuality  = 75  // JPEG压缩质量
-	MaxTextLines = 50  // 最大读取行数
 )
 
 type TreeNode struct {
@@ -335,7 +328,7 @@ func (fp *FilePreviewer) handlePlainText(filePath string) (string, error) {
 
 	scanner := bufio.NewScanner(file)
 	var lines []string
-	for scanner.Scan() && len(lines) < MaxTextLines {
+	for scanner.Scan() && len(lines) < config.MaxTextLines {
 		lines = append(lines, scanner.Text())
 	}
 	return fp.saveText(filePath, strings.Join(lines, "\n"))
@@ -406,7 +399,7 @@ func (fp *FilePreviewer) handlePPTX(filePath string) (string, error) {
 						if trimmed := strings.TrimSpace(line); trimmed != "" {
 							content.WriteString(trimmed + "\n")
 							lineCount++
-							if lineCount >= MaxTextLines {
+							if lineCount >= config.MaxTextLines {
 								rc.Close()
 								return fp.saveText(filePath, content.String())
 							}
@@ -421,8 +414,8 @@ func (fp *FilePreviewer) handlePPTX(filePath string) (string, error) {
 	// 截断到最大行数
 	finalContent := strings.TrimSpace(content.String())
 	lines := strings.Split(finalContent, "\n")
-	if len(lines) > MaxTextLines {
-		lines = lines[:MaxTextLines]
+	if len(lines) > config.MaxTextLines {
+		lines = lines[:config.MaxTextLines]
 	}
 	return fp.saveText(filePath, strings.Join(lines, "\n"))
 }
@@ -443,14 +436,14 @@ func (fp *FilePreviewer) handleEPUB(filePath string) (string, error) {
 		content.WriteString(text + "\n")
 
 		lines := strings.Split(content.String(), "\n")
-		if len(lines) >= MaxTextLines {
-			return fp.saveText(filePath, strings.Join(lines[:MaxTextLines], "\n"))
+		if len(lines) >= config.MaxTextLines {
+			return fp.saveText(filePath, strings.Join(lines[:config.MaxTextLines], "\n"))
 		}
 	}
 
 	lines := strings.Split(content.String(), "\n")
-	if len(lines) > MaxTextLines {
-		lines = lines[:MaxTextLines]
+	if len(lines) > config.MaxTextLines {
+		lines = lines[:config.MaxTextLines]
 	}
 
 	return fp.saveText(filePath, strings.Join(lines, "\n"))
@@ -495,7 +488,7 @@ func (fp *FilePreviewer) handleDocx(filePath string) (string, error) {
 	decoder := xml.NewDecoder(rc)
 	paragraphCount := 0
 
-	for paragraphCount < 20 {
+	for paragraphCount < config.MaxTextLines {
 		token, err := decoder.Token()
 		if err == io.EOF {
 			break
@@ -542,15 +535,15 @@ func (fp *FilePreviewer) handleXLSX(filePath string) (string, error) {
 			content.WriteString(strings.Join(cells, "\t") + "\n")
 
 			lines := strings.Split(content.String(), "\n")
-			if len(lines) > MaxTextLines {
-				return fp.saveText(filePath, strings.Join(lines[:MaxTextLines], "\n"))
+			if len(lines) > config.MaxTextLines {
+				return fp.saveText(filePath, strings.Join(lines[:config.MaxTextLines], "\n"))
 			}
 		}
 	}
 
 	lines := strings.Split(content.String(), "\n")
-	if len(lines) > MaxTextLines {
-		lines = lines[:MaxTextLines]
+	if len(lines) > config.MaxTextLines {
+		lines = lines[:config.MaxTextLines]
 	}
 	return fp.saveText(filePath, strings.Join(lines, "\n"))
 }
@@ -637,7 +630,7 @@ func (fp *FilePreviewer) handlePDF(filePath string) (string, error) {
 }
 
 func (fp *FilePreviewer) saveImage(path string, img image.Image) (string, error) {
-	uniqueID := utils.GenerateIDFromPath(path)
+	uniqueID := utils.PathToUUID(path).String()
 	previewFileName := uniqueID + ".jpg"
 	previewFilePath := filepath.Join(fp.PreviewPath, previewFileName)
 
@@ -654,19 +647,19 @@ func (fp *FilePreviewer) saveImage(path string, img image.Image) (string, error)
 
 	if aspectRatio > 1 {
 		// 宽图：宽度设为 PreviewSize，高度按比例计算
-		newWidth = PreviewSize
-		newHeight = int(float64(PreviewSize) / aspectRatio)
+		newWidth = config.PreviewSize
+		newHeight = int(float64(config.PreviewSize) / aspectRatio)
 	} else {
 		// 高图或正方形：高度设为 PreviewSize，宽度按比例计算
-		newHeight = PreviewSize
-		newWidth = int(float64(PreviewSize) * aspectRatio)
+		newHeight = config.PreviewSize
+		newWidth = int(float64(config.PreviewSize) * aspectRatio)
 	}
 
 	// 缩放图像，保持长宽比，使用 Lanczos 滤波器
 	compressedImg := imaging.Resize(img, newWidth, newHeight, imaging.Lanczos)
 
 	// 将图像编码为 JPEG 格式
-	err = jpeg.Encode(file, compressedImg, &jpeg.Options{Quality: JPEGQuality})
+	err = jpeg.Encode(file, compressedImg, &jpeg.Options{Quality: config.JPEGQuality})
 	if err != nil {
 		return "", err
 	}
@@ -675,7 +668,7 @@ func (fp *FilePreviewer) saveImage(path string, img image.Image) (string, error)
 }
 
 func (fp *FilePreviewer) saveText(path string, text string) (string, error) {
-	uniqueID := utils.GenerateIDFromPath(path)
+	uniqueID := utils.PathToUUID(path).String()
 	previewFileName := uniqueID + ".txt"
 	previewFilePath := filepath.Join(fp.PreviewPath, previewFileName)
 
@@ -697,91 +690,4 @@ func (fp *FilePreviewer) saveTree(filePath string, root *TreeNode) (string, erro
 	var builder strings.Builder
 	fp.buildTree(&builder, root, "", true)
 	return fp.saveText(filePath, strings.TrimSpace(builder.String()))
-}
-
-// PreviewSize defines the maximum dimension for the preview image
-// const PreviewSize = 800 // Adjust as needed
-const TargetFileSize = 102400 // Target size ~100KB in bytes
-const InitialJPEGQuality = 90 // Starting quality
-const MinJPEGQuality = 50     // Minimum quality to prevent excessive degradation
-const QualityStep = 5         // Step to decrease quality in each iteration
-
-func (fp *FilePreviewer) saveImage2(img image.Image) (string, error) {
-	uniqueID := uuid.New().String()
-	previewFileName := uniqueID + ".jpg"
-	previewFilePath := filepath.Join(fp.PreviewPath, previewFileName)
-
-	// 计算缩放后的尺寸，保持原图像长宽比
-	bounds := img.Bounds()
-	aspectRatio := float64(bounds.Dx()) / float64(bounds.Dy())
-	var newWidth, newHeight int
-	if aspectRatio > 1 {
-		// 宽图：宽度设为 PreviewSize，高度按比例计算
-		newWidth = PreviewSize
-		newHeight = int(float64(PreviewSize) / aspectRatio)
-	} else {
-		// 高图或正方形：高度设为 PreviewSize，宽度按比例计算
-		newHeight = PreviewSize
-		newWidth = int(float64(PreviewSize) * aspectRatio)
-	}
-
-	// 缩放图像，保持长宽比，使用 Lanczos 滤波器
-	compressedImg := imaging.Resize(img, newWidth, newHeight, imaging.Lanczos)
-
-	// 目标文件大小（100KB）
-	targetSize := 100 * 1024
-
-	// 使用二分查找法来找到合适的JPEG质量值
-	minQuality := 30     // 最小质量
-	maxQuality := 95     // 最大质量
-	currentQuality := 85 // 初始质量值
-	//bestQuality := currentQuality
-	bestSize := 0
-	bestData := []byte{}
-
-	// 最多尝试8次以找到合适的质量值
-	for i := 0; i < 8; i++ {
-		var buf bytes.Buffer
-		err := jpeg.Encode(&buf, compressedImg, &jpeg.Options{Quality: currentQuality})
-		if err != nil {
-			return "", err
-		}
-
-		currentSize := buf.Len()
-
-		// 如果这个质量设置是迄今为止最接近目标大小的，就保存它
-		if bestData == nil || math.Abs(float64(currentSize-targetSize)) < math.Abs(float64(bestSize-targetSize)) {
-			//bestQuality = currentQuality
-			bestSize = currentSize
-			bestData = buf.Bytes()
-		}
-
-		// 检查是否已足够接近目标
-		if currentSize > targetSize*95/100 && currentSize < targetSize*105/100 {
-			break // 在目标的±5%范围内，就认为足够好了
-		}
-
-		// 调整质量值
-		if currentSize > targetSize {
-			maxQuality = currentQuality
-			currentQuality = (minQuality + currentQuality) / 2
-		} else {
-			minQuality = currentQuality
-			currentQuality = (maxQuality + currentQuality) / 2
-		}
-	}
-
-	// 写入找到的最佳质量的图片数据
-	file, err := os.Create(previewFilePath)
-	if err != nil {
-		return "", err
-	}
-	defer file.Close()
-
-	_, err = file.Write(bestData)
-	if err != nil {
-		return "", err
-	}
-
-	return previewFileName, nil
 }

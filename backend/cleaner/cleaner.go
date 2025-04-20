@@ -8,12 +8,14 @@ import (
 	"github.com/pterm/pterm"
 	"github.com/rs/zerolog"
 	"github.com/vitali-fedulov/images4"
+	"goclean/config"
 	"goclean/db"
-	"goclean/image"
+	"goclean/imageReader"
 	"goclean/log"
 	"goclean/models"
 	"goclean/previewer"
 	"goclean/utils"
+	"image"
 	"io/fs"
 	"math"
 	"os"
@@ -313,7 +315,7 @@ func (c *Cleaner) Stat() error {
 
 	// Create or update SystemInfo
 	systemInfo := models.SystemInfo{
-		ID:           db.SystemInfoId,
+		ID:           config.SystemInfoId,
 		LastScanTime: time.Now(),
 		FileStat:     result,
 	}
@@ -342,7 +344,7 @@ func (c *Cleaner) GetStat() (models.FileDistribution, error) {
 
 	// Fetch the system info which contains the file statistics
 	var systemInfo models.SystemInfo
-	err = dbInstance.DB().Select(q.Eq("ID", db.SystemInfoId)).First(&systemInfo)
+	err = dbInstance.DB().Select(q.Eq("ID", config.SystemInfoId)).First(&systemInfo)
 	if err != nil {
 		c.logger.Error().Err(err).Msg("Failed to fetch system info")
 		return models.FileDistribution{}, err
@@ -742,9 +744,11 @@ func (c *Cleaner) FindFilesByType(fileType string) ([]models.FileInfoResponse, e
 		})
 	}
 
-	// Sort fileInfos by file size (descending)
+	// Sort fileInfos by modified time (descending, most recent first)
 	sort.Slice(fileInfos, func(i, j int) bool {
-		return fileInfos[i].SizeInBytes > fileInfos[j].SizeInBytes
+		ti, _ := time.Parse("2006-01-02", fileInfos[i].ModifiedTime)
+		tj, _ := time.Parse("2006-01-02", fileInfos[j].ModifiedTime)
+		return ti.After(tj)
 	})
 
 	c.logger.Info().Int("file_count", len(fileInfos)).Str("type", fileType).Msg("Completed files by type search")
@@ -879,6 +883,35 @@ func (c *Cleaner) DeleteFilesFromSystem(ids []int) error {
 	return nil
 }
 
+func (c *Cleaner) GeneratePreviewByID(fileID string) (image.Image, error) {
+	c.logger.Info().Str("file_id", fileID).Msg("Generating preview for file")
+
+	// Get the database instance
+	dbInstance, err := db.GetDB()
+	if err != nil {
+		c.logger.Error().Err(err).Msg("Failed to initialize database")
+		return nil, fmt.Errorf("failed to initialize database: %v", err)
+	}
+
+	// Fetch the file info by ID
+	var fileInfo models.FileInfo
+	err = dbInstance.DB().Select(q.Eq("ID", fileID)).First(&fileInfo)
+	if err != nil {
+		c.logger.Error().Err(err).Str("file_id", fileID).Msg("Failed to fetch file info")
+		return nil, fmt.Errorf("failed to fetch file info: %v", err)
+	}
+
+	// Generate preview using ClearPreview
+	img, err := imageReader.ClearPreview(fileInfo.Path)
+	if err != nil {
+		c.logger.Error().Err(err).Str("path", fileInfo.Path).Msg("Failed to generate preview")
+		return nil, fmt.Errorf("failed to generate preview: %v", err)
+	}
+
+	c.logger.Info().Str("file_id", fileID).Str("path", fileInfo.Path).Msg("Successfully generated preview")
+	return img, nil
+}
+
 func (c *Cleaner) createFileInfo(fileInfo fs.FileInfo, path string, hash string, previewer *previewer.FilePreviewer) models.FileInfo {
 	// File is new or changed, proceed with processing
 	fileType := utils.GetFileType(path)
@@ -886,7 +919,7 @@ func (c *Cleaner) createFileInfo(fileInfo fs.FileInfo, path string, hash string,
 
 	// Calculate icon if it's an image
 	var icon images4.IconT
-	img, err := image.OpenImage(path)
+	img, err := imageReader.OpenImage(path)
 	if err == nil {
 		icon = images4.Icon(img)
 		img = nil

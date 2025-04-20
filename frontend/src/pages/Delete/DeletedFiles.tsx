@@ -86,7 +86,6 @@ export default function SimilarImagePage() {
                                             key={group.id}
                                             group={group}
                                             onDeleteGroup={handleDeleteGroup}
-                                            selectionAlgorithm={"size"}
                                         />
                                     ))}
                             </AnimatePresence>

@@ -1,13 +1,16 @@
 package api
 
 import (
+	"bytes"
 	"embed"
 	"encoding/base64"
 	"fmt"
 	"github.com/asdine/storm/v3"
 	"github.com/gofiber/fiber/v3"
 	"goclean/cleaner"
+	"goclean/config"
 	"goclean/log"
+	"image/jpeg"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -25,7 +28,7 @@ type API struct {
 func NewAPI(rootDir string, assets embed.FS) *API {
 	log.Info().Str("rootDir", rootDir).Msg("Creating new API instance")
 	app := fiber.New()
-	cleanerInstance := cleaner.NewCleaner(rootDir, "./preview")
+	cleanerInstance := cleaner.NewCleaner(rootDir, config.PreviewPath)
 	api := &API{
 		app:     app,
 		cleaner: cleanerInstance,
@@ -129,6 +132,7 @@ func (a *API) setupRoutes() {
 	a.app.Get("/api/large-files", a.getLargeFiles)
 	a.app.Get("/api/similar-images", a.getSimilarImages)
 	a.app.Get("/api/deleted-files", a.getDeletedFiles)
+	a.app.Get("/api/clear-preview/:fileID", a.getClearPreviewByID)
 	a.app.Get("/api/preview/:filename", a.getFilePreview)
 	a.app.Post("/api/files-by-type", a.getFilesByType)
 
@@ -215,6 +219,47 @@ func (a *API) getFilePreview(c fiber.Ctx) error {
 			"error": "Unsupported file type",
 		})
 	}
+}
+
+func (a *API) getClearPreviewByID(c fiber.Ctx) error {
+	log.Debug().Msg("Processing clear preview request")
+
+	fileID := c.Params("fileID")
+	if fileID == "" {
+		log.Error().Msg("No file ID provided for clear preview")
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"error": "File ID is required",
+		})
+	}
+
+	// Generate clear preview using cleaner
+	img, err := a.cleaner.GeneratePreviewByID(fileID)
+	if err != nil {
+		log.Error().Err(err).Str("file_id", fileID).Msg("Failed to generate clear preview")
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+			"error": "Failed to generate clear preview: " + err.Error(),
+		})
+	}
+
+	// Encode image to JPEG with high quality
+	var buf bytes.Buffer
+	err = jpeg.Encode(&buf, img, &jpeg.Options{Quality: 100}) // 设置 Quality 为 90
+	if err != nil {
+		log.Error().Err(err).Str("file_id", fileID).Msg("Failed to encode preview image")
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+			"error": "Failed to encode preview image",
+		})
+	}
+
+	// Convert to base64
+	base64Content := base64.StdEncoding.EncodeToString(buf.Bytes())
+
+	log.Info().Str("file_id", fileID).Msg("Returning clear image preview")
+	return c.JSON(fiber.Map{
+		"type":        "image",
+		"contentType": "image/jpeg",
+		"content":     base64Content,
+	})
 }
 
 // getScanStatus 获取当前扫描进度

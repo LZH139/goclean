@@ -15,7 +15,7 @@ export default function OverviewPage() {
     });
     const [fileData, setFileData] = useState<Graph | null>(null);
 
-    // 提取fetchStats为单独函数，避免代码重复
+    // Fetch stats function to avoid code duplication
     const fetchStats = async () => {
         setIsLoading(true);
 
@@ -49,16 +49,16 @@ export default function OverviewPage() {
         }
     };
 
-    // 组件挂载时获取数据
+    // Fetch data on component mount
     useEffect(() => {
         fetchStats();
     }, []);
 
-    // 订阅扫描完成事件
+    // Subscribe to scan completion events
     useEffect(() => {
         const unsubscribe = subscribeToScanCompletion(async () => {
             console.log("Scan completed, fetching /api/stats to refresh pie chart...");
-            await fetchStats(); // 复用fetchStats函数
+            await fetchStats();
         });
 
         return () => {
@@ -66,55 +66,6 @@ export default function OverviewPage() {
             unsubscribe();
         };
     }, []);
-
-    const formattedTotalSize = fileData ? formatFileSize(fileData.sizeInBytes) : "0 B";
-
-    if (isLoading) {
-        return (
-            <div className="container mx-auto p-6">
-                <h1 className="text-3xl font-bold mb-6">GoClean</h1>
-                <div className="flex items-center justify-center min-h-[50vh]">
-                    <p className="text-gray-500">Loading...</p>
-                </div>
-            </div>
-        );
-    }
-
-    if (errorState.isError) {
-        return (
-            <div className="container mx-auto p-6">
-                <h1 className="text-3xl font-bold mb-6">GoClean</h1>
-                <div className="flex flex-col md:flex-row gap-6">
-                    <Card className="w-full md:w-[70%]">
-                        <CardContent>
-                            <div className="h-64 w-full flex items-center justify-center">
-                                <p className="text-red-500 font-medium">{errorState.message}</p>
-                            </div>
-                        </CardContent>
-                    </Card>
-                    <ActionsCard/>
-                </div>
-            </div>
-        );
-    }
-
-    if (!fileData) {
-        return (
-            <div className="container mx-auto p-6">
-                <h1 className="text-3xl font-bold mb-6">GoClean</h1>
-                <div className="flex flex-col md:flex-row gap-6">
-                    <Card className="w-full md:w-[70%]">
-                        <CardContent>
-                            <div className="h-64 w-full flex items-center justify-center">
-                                <p className="text-gray-500">Please Scan</p>
-                            </div>
-                        </CardContent>
-                    </Card>
-                    <ActionsCard/>
-                </div>
-            </div>
-        );
-    }
 
     return (
         <div className="container mx-auto p-6">
@@ -126,15 +77,37 @@ export default function OverviewPage() {
                     >
                         <CardTitle className="text-lg">File Distribution</CardTitle>
                         <div className="text-sm text-gray-600">
-                            <span className="mr-4">{fileData.files} files</span>
-                            <span>{formattedTotalSize}</span>
+                            {!isLoading && !errorState.isError && fileData ? (
+                                <>
+                                    <span className="mr-4">{fileData.files} files</span>
+                                    <span>{formatFileSize(fileData.sizeInBytes)}</span>
+                                </>
+                            ) : (
+                                <span className="opacity-0">Placeholder</span>
+                            )}
                         </div>
                     </CardHeader>
                     <CardContent>
-                        <CustomPieChart data={fileData.fileTypePieData}/>
+                        <div className="h-[600px] w-full">
+                            {isLoading ? (
+                                <div className="flex items-center justify-center h-full">
+                                    <p className="text-gray-500">Loading...</p>
+                                </div>
+                            ) : errorState.isError ? (
+                                <div className="flex items-center justify-center h-full">
+                                    <p className="text-red-500 font-medium">{errorState.message}</p>
+                                </div>
+                            ) : !fileData ? (
+                                <div className="flex items-center justify-center h-full">
+                                    <p className="text-gray-500">Please Scan</p>
+                                </div>
+                            ) : (
+                                <CustomPieChart data={fileData.fileTypePieData} />
+                            )}
+                        </div>
                     </CardContent>
                 </Card>
-                <ActionsCard/>
+                <ActionsCard />
             </div>
         </div>
     );

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"github.com/google/uuid"
 	"io"
 	"os"
 	"path/filepath"
@@ -241,4 +242,15 @@ func GenerateIDFromPath(path string) string {
 	hash := sha256.New()
 	hash.Write([]byte(path))
 	return hex.EncodeToString(hash.Sum(nil))
+}
+
+func PathToUUID(path string) uuid.UUID {
+	// 标准化路径：清理并统一使用正斜杠
+	cleanedPath := filepath.ToSlash(filepath.Clean(path))
+
+	// 使用预定义的命名空间（例如NameSpaceURL）或自定义的命名空间
+	ns := uuid.NameSpaceURL // 或 customNamespace
+
+	// 生成UUID版本5（基于SHA-1）
+	return uuid.NewSHA1(ns, []byte(cleanedPath))
 }
