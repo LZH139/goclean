@@ -108,9 +108,9 @@ export function FileGroupCard({
         setFiles(updatedFiles);
         setSelectedFiles(new Set());
 
-        if (updatedFiles.length === 0) {
-            setTimeout(() => onDeleteGroup(group.id), 600); // 留出动画时间
-        }
+        setTimeout(() => {
+            onDeleteGroup(group.id);
+        }, 600);
     };
 
     const hasSelectedFiles = selectedFiles.size > 0;

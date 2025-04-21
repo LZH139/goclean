@@ -86,7 +86,7 @@ const ActionsCard: React.FC = () => {
                     onClick={() => navigate("/clean-same")}
                 >
                     <Copy className="h-5 w-5"/>
-                    <span>Clean same files</span>
+                    <span>Same Files</span>
                 </Button>
                 <Button
                     className="w-full flex items-center justify-start gap-2 h-12 hover:bg-gray-100"
@@ -94,7 +94,7 @@ const ActionsCard: React.FC = () => {
                     onClick={() => navigate("/clean-similar")}
                 >
                     <FileImage className="h-5 w-5"/>
-                    <span>Clean similar images</span>
+                    <span>Similar Images</span>
                 </Button>
                 <Button
                     className="w-full flex items-center justify-start gap-2 h-12 hover:bg-gray-100"
@@ -102,7 +102,7 @@ const ActionsCard: React.FC = () => {
                     onClick={() => navigate("/clean-large")}
                 >
                     <HardDrive className="h-5 w-5"/>
-                    <span>Clean large files</span>
+                    <span>Large Files</span>
                 </Button>
                 <Button
                     className="w-full flex items-center justify-start gap-2 h-12 mt-4 hover:bg-red-600/90"
