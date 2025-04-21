@@ -108,9 +108,9 @@ export function FileGroupCard({
         setFiles(updatedFiles);
         setSelectedFiles(new Set());
 
-        setTimeout(() => {
-            onDeleteGroup(group.id);
-        }, 600);
+        if (updatedFiles.length === 0) {
+            setTimeout(() => onDeleteGroup(group.id), 600); // 留出动画时间
+        }
     };
 
     const hasSelectedFiles = selectedFiles.size > 0;
@@ -193,7 +193,13 @@ export function FileGroupCard({
                                     {files.map((file, index) => (
                                         <motion.div
                                             key={file.id}
-                                            className="w-48 h-48 overflow-hidden shrink-0 rounded-lg"
+                                            transition={{
+                                                type: "spring",
+                                                stiffness: 300,
+                                                damping: 30,
+                                                opacity: { duration: 0.2 }
+                                            }}
+                                            className="w-48 h-48 overflow-hidden shrink-0 rounded-xl"
                                             initial={{ scale: 1, opacity: 1 }}
                                             animate={{ scale: 1, opacity: 1 }}
                                             exit={{
@@ -202,7 +208,6 @@ export function FileGroupCard({
                                                 transition: { duration: 0.2, ease: "easeInOut" },
                                             }}
                                             layout
-                                            transition={{ layout: { duration: 0.3, ease: "easeInOut" } }}
                                         >
                                             <FilePreview
                                                 file={file}

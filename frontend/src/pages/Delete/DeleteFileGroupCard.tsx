@@ -9,6 +9,7 @@ import { FilePreview } from "@/components/file/FilePreview";
 import { FileGroup } from "@/types/file.ts";
 import { useState, useEffect } from "react";
 import { formatFileSize } from "@/pages/untils/utils.tsx";
+import { FilePreviewModal } from "../../components/preview/FilePreviewModal.tsx";
 
 interface FileGroupProps {
     group: FileGroup;
@@ -26,6 +27,8 @@ export function DeleteFileGroupCard({
     const [animationType, setAnimationType] = useState<'restore' | 'delete'>('restore');
     const [filesToRemove, setFilesToRemove] = useState<Set<string>>(new Set());
     const [showDeleteConfirm, setShowDeleteConfirm] = useState<boolean>(false);
+    const [showModal, setShowModal] = useState<boolean>(false);
+    const [previewIndex, setPreviewIndex] = useState<number>(0);
 
     const toggleFileSelection = (fileId: string) => {
         setSelectedFiles(prev => {
@@ -39,6 +42,11 @@ export function DeleteFileGroupCard({
         });
     };
 
+    const openModal = (index: number) => {
+        setPreviewIndex(index);
+        setShowModal(true);
+    };
+
     const handleSelectAll = () => {
         if (isAllSelected) {
             setSelectedFiles(new Set());
@@ -49,19 +57,71 @@ export function DeleteFileGroupCard({
         setIsAllSelected(!isAllSelected);
     };
 
-    const handleRestore = () => {
-        setAnimationType('restore');
-        setFilesToRemove(new Set(selectedFiles));
+    const handleRestore = async () => {
+        if (selectedFiles.size === 0) return;
+
+        try {
+            const response = await fetch('/api/restore-files', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({
+                    fileIds: Array.from(selectedFiles),
+                }),
+            });
+
+            if (!response.ok) {
+                const errorData = await response.json();
+                throw new Error(errorData.error || 'Failed to restore files');
+            }
+
+            const data = await response.json();
+            if (data.success) {
+                setAnimationType('restore');
+                setFilesToRemove(new Set(selectedFiles));
+            } else {
+                console.error('Restore failed:', data.message);
+            }
+        } catch (error) {
+            console.error('Error restoring files:', error);
+        }
     };
 
     const handleDelete = () => {
         setShowDeleteConfirm(true);
     };
 
-    const confirmDelete = () => {
-        setAnimationType('delete');
-        setFilesToRemove(new Set(selectedFiles));
-        setShowDeleteConfirm(false);
+    const confirmDelete = async () => {
+        if (selectedFiles.size === 0) return;
+
+        try {
+            const response = await fetch('/api/delete-files', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({
+                    fileIds: Array.from(selectedFiles),
+                }),
+            });
+
+            if (!response.ok) {
+                const errorData = await response.json();
+                throw new Error(errorData.error || 'Failed to delete files');
+            }
+
+            const data = await response.json();
+            if (data.success) {
+                setAnimationType('delete');
+                setFilesToRemove(new Set(selectedFiles));
+                setShowDeleteConfirm(false);
+            } else {
+                console.error('Delete failed:', data.message);
+            }
+        } catch (error) {
+            console.error('Error deleting files:', error);
+        }
     };
 
     const cancelDelete = () => {
@@ -158,7 +218,7 @@ export function DeleteFileGroupCard({
                         <div className="relative min-h-56 max-h-56 flex flex-wrap">
                             <div className="w-full flex gap-4 p-4">
                                 <AnimatePresence mode="popLayout">
-                                    {files.map((file) => {
+                                    {files.map((file, index) => {
                                         const isSelected = selectedFiles.has(file.id);
                                         const isMarkedForRemoval = filesToRemove.has(file.id);
 
@@ -195,7 +255,7 @@ export function DeleteFileGroupCard({
                                                     damping: 30,
                                                     opacity: { duration: 0.2 }
                                                 }}
-                                                className="w-48 h-48 overflow-hidden shrink-0 rounded-lg"
+                                                className="w-48 h-48 overflow-hidden shrink-0 rounded-xl"
                                                 initial={{ scale: 1, opacity: 1 }}
                                                 animate={{ scale: 1, opacity: 1 }}
                                                 exit={exitAnimation}
@@ -204,6 +264,7 @@ export function DeleteFileGroupCard({
                                                     file={file}
                                                     isSelected={isSelected && !isMarkedForRemoval}
                                                     onToggleSelection={() => toggleFileSelection(file.id)}
+                                                    onOpenModal={() => openModal(index)}
                                                 />
                                             </motion.div>
                                         );
@@ -289,6 +350,9 @@ export function DeleteFileGroupCard({
                     </motion.div>
                 )}
             </AnimatePresence>
+            {showModal && (
+                <FilePreviewModal files={files} initialIndex={previewIndex} isOpen={showModal} onClose={() => setShowModal(false)} />
+            )}
         </motion.div>
     );
 }

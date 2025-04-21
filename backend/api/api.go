@@ -546,7 +546,7 @@ func (a *API) deleteFiles(c fiber.Ctx) error {
 	log.Debug().Msg("Processing delete files request")
 
 	var req struct {
-		FileIDs []int `json:"fileIds"`
+		FileIDs []string `json:"fileIds"`
 	}
 
 	if err := c.Bind().Body(&req); err != nil {

@@ -99,14 +99,15 @@ export default function SameFilePage() {
     };
 
     const handleDeleteGroup = (groupId: number) => {
-        const newDeletedGroups = new Set(deletedGroups).add(groupId);
-        setDeletedGroups(newDeletedGroups);
+        // 只更新删除组的集合，不立即更新 fileGroups
+        setDeletedGroups(new Set(deletedGroups).add(groupId));
 
-        // 更新文件组列表，过滤掉已删除的组
-        const remainingGroups = fileGroups.filter((group) => !newDeletedGroups.has(group.id));
-        setFileGroups(remainingGroups);
-        // 重新计算当前显示的文件组（保持分页）
-        setFilesToShow(remainingGroups.slice(0, currentPage * PAGE_SIZE));
+        // 延迟更新 fileGroups，给动画足够时间完成
+        setTimeout(() => {
+            const remainingGroups = fileGroups.filter((group) => group.id !== groupId);
+            setFileGroups(remainingGroups);
+            setFilesToShow(remainingGroups.slice(0, currentPage * PAGE_SIZE));
+        }, 600); // 确保动画有足够时间完成
     };
 
     const showContent = !loading && !error && fileGroups.length > 0;

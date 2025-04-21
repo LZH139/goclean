@@ -5,7 +5,6 @@ import (
 	"github.com/asdine/storm/v3"
 	"github.com/asdine/storm/v3/q"
 	"github.com/google/uuid"
-	"github.com/pterm/pterm"
 	"github.com/rs/zerolog"
 	"github.com/vitali-fedulov/images4"
 	"goclean/config"
@@ -201,7 +200,6 @@ func (c *Cleaner) Scan() error {
 		err = dbInstance.DB().Save(&fileInfo)
 		if err != nil {
 			c.logger.Error().Err(err).Str("path", path).Msg("Failed to save file info")
-			pterm.Error.Printfln("Failed to save file info for %s: %v", path, err)
 		} else {
 			c.logger.Info().Str("path", path).Str("id", fileInfo.ID).Msg("Saved new file info")
 		}
@@ -225,7 +223,6 @@ func (c *Cleaner) Scan() error {
 			err = dbInstance.DB().DeleteStruct(&fileInfo)
 			if err != nil {
 				c.logger.Error().Err(err).Str("path", path).Msg("Failed to delete file info")
-				pterm.Error.Printfln("Failed to delete file info for %s: %v", path, err)
 			} else {
 				c.logger.Info().Str("path", path).Str("id", fileInfo.ID).Msg("Deleted file info")
 			}
@@ -770,7 +767,6 @@ func (c *Cleaner) MarkFilesForDeletion(ids []string) error {
 		err := dbInstance.DB().One("ID", id, &fileInfo)
 		if err != nil {
 			c.logger.Error().Err(err).Str("id", id).Msg("Failed to find file")
-			pterm.Error.Printfln("Failed to find file with ID %d: %v", id, err)
 			continue
 		}
 
@@ -781,10 +777,8 @@ func (c *Cleaner) MarkFilesForDeletion(ids []string) error {
 		err = dbInstance.DB().Update(&fileInfo)
 		if err != nil {
 			c.logger.Error().Err(err).Str("id", id).Str("path", fileInfo.Path).Msg("Failed to mark file as deleted")
-			pterm.Error.Printfln("Failed to mark file ID %d as deleted: %v", id, err)
 		} else {
 			c.logger.Info().Str("id", id).Str("path", fileInfo.Path).Msg("Marked file for deletion")
-			pterm.Success.Printfln("Marked file for deletion: %s", fileInfo.Path)
 		}
 	}
 
@@ -807,21 +801,15 @@ func (c *Cleaner) RestoreFiles(ids []string) error {
 		err := dbInstance.DB().One("ID", id, &fileInfo)
 		if err != nil {
 			c.logger.Error().Err(err).Str("id", id).Msg("Failed to find file")
-			pterm.Error.Printfln("Failed to find file with ID %s: %v", id, err)
 			continue
 		}
 
-		// 取消删除标记
-		fileInfo.IsDelete = false
-
 		// 更新记录
-		err = dbInstance.DB().Update(&fileInfo)
+		err = dbInstance.DB().UpdateField(&fileInfo, "IsDelete", false)
 		if err != nil {
 			c.logger.Error().Err(err).Str("id", id).Str("path", fileInfo.Path).Msg("Failed to restore file")
-			pterm.Error.Printfln("Failed to restore file ID %s: %v", id, err)
 		} else {
 			c.logger.Info().Str("id", id).Str("path", fileInfo.Path).Msg("File restored")
-			pterm.Success.Printfln("Restored file: %s", fileInfo.Path)
 		}
 	}
 
@@ -830,7 +818,7 @@ func (c *Cleaner) RestoreFiles(ids []string) error {
 }
 
 // DeleteFilesFromSystem permanently deletes files from the filesystem and database based on an array of IDs
-func (c *Cleaner) DeleteFilesFromSystem(ids []int) error {
+func (c *Cleaner) DeleteFilesFromSystem(ids []string) error {
 	c.logger.Info().Int("file_count", len(ids)).Msg("Starting permanent file deletion")
 	dbInstance, err := db.GetDB()
 	if err != nil {
@@ -843,8 +831,7 @@ func (c *Cleaner) DeleteFilesFromSystem(ids []int) error {
 		var fileInfo models.FileInfo
 		err := dbInstance.DB().One("ID", id, &fileInfo)
 		if err != nil {
-			c.logger.Error().Err(err).Int("id", id).Msg("Failed to find file")
-			pterm.Error.Printfln("Failed to find file with ID %d: %v", id, err)
+			c.logger.Error().Err(err).Str("id", id).Msg("Failed to find file")
 			continue
 		}
 
@@ -852,7 +839,6 @@ func (c *Cleaner) DeleteFilesFromSystem(ids []int) error {
 		err = os.Remove(fileInfo.Path)
 		if err != nil {
 			c.logger.Error().Err(err).Str("path", fileInfo.Path).Msg("Failed to delete file from filesystem")
-			pterm.Error.Printfln("Failed to delete file from filesystem: %s, %v", fileInfo.Path, err)
 			continue
 		}
 		c.logger.Debug().Str("path", fileInfo.Path).Msg("Deleted file from filesystem")
@@ -871,11 +857,9 @@ func (c *Cleaner) DeleteFilesFromSystem(ids []int) error {
 		// Delete from database
 		err = dbInstance.DB().DeleteStruct(&fileInfo)
 		if err != nil {
-			c.logger.Error().Err(err).Int("id", id).Msg("Failed to delete file record from database")
-			pterm.Error.Printfln("Failed to delete file record from database: ID %d, %v", id, err)
+			c.logger.Error().Err(err).Str("id", id).Msg("Failed to delete file record from database")
 		} else {
-			c.logger.Info().Int("id", id).Str("path", fileInfo.Path).Msg("Deleted file from database")
-			pterm.Success.Printfln("Successfully deleted file: %s", fileInfo.Path)
+			c.logger.Info().Str("id", id).Str("path", fileInfo.Path).Msg("Deleted file from database")
 		}
 	}
 
