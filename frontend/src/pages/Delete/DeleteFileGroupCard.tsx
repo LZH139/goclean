@@ -1,14 +1,14 @@
-import {Card, CardContent} from "@/components/ui/card.tsx";
-import {Button} from "@/components/ui/button.tsx";
-import {ScrollArea, ScrollBar} from "@/components/ui/scroll-area.tsx";
-import {ChevronDown, RotateCcw, CheckSquare, Square, Trash2} from "lucide-react";
-import {cn} from "@/lib/utils.ts";
-import {motion, AnimatePresence} from "framer-motion";
-import {DirectoryTree} from "@/components/file/DirectoryTree.tsx";
-import {FilePreview} from "@/components/file/FilePreview";
-import {FileGroup} from "@/types/file.ts";
-import {useState, useEffect} from "react";
-import {formatFileSize} from "@/pages/untils/utils.tsx";
+import { Card, CardContent } from "@/components/ui/card.tsx";
+import { Button } from "@/components/ui/button.tsx";
+import { ScrollArea, ScrollBar } from "@/components/ui/scroll-area.tsx";
+import { ChevronDown, RotateCcw, CheckSquare, Square, Trash2 } from "lucide-react";
+import { cn } from "@/lib/utils.ts";
+import { motion, AnimatePresence } from "framer-motion";
+import { DirectoryTree } from "@/components/file/DirectoryTree.tsx";
+import { FilePreview } from "@/components/file/FilePreview";
+import { FileGroup } from "@/types/file.ts";
+import { useState, useEffect } from "react";
+import { formatFileSize } from "@/pages/untils/utils.tsx";
 
 interface FileGroupProps {
     group: FileGroup;
@@ -99,15 +99,15 @@ export function DeleteFileGroupCard({
     return (
         <motion.div
             key={group.id}
-            initial={{x: 0, opacity: 1}}
-            animate={{x: 0, opacity: 1}}
+            initial={{ x: 0, opacity: 1 }}
+            animate={{ x: 0, opacity: 1 }}
             exit={{
                 x: "-100%",
                 opacity: 0,
-                transition: {duration: 0.5, ease: "easeInOut"},
+                transition: { duration: 0.5, ease: "easeInOut" },
             }}
             layout
-            transition={{layout: {duration: 0.5, ease: "easeInOut"}}}
+            transition={{ layout: { duration: 0.5, ease: "easeInOut" } }}
         >
             <div className="mb-2 flex items-center gap-4">
                 <span className="text-xl font-semibold text-gray-800 uppercase">
@@ -129,7 +129,7 @@ export function DeleteFileGroupCard({
                         disabled={selectedFiles.size === 0}
                         className="text-gray-600 hover:text-green-600"
                     >
-                        <RotateCcw className="w-4 h-4 mr-1"/>
+                        <RotateCcw className="w-4 h-4 mr-1" />
                     </Button>
                     <Button
                         variant="ghost"
@@ -138,9 +138,9 @@ export function DeleteFileGroupCard({
                         className="text-gray-600 hover:text-blue-600"
                     >
                         {isAllSelected ? (
-                            <CheckSquare className="w-4 h-4 mr-1 text-blue-600"/>
+                            <CheckSquare className="w-4 h-4 mr-1 text-blue-600" />
                         ) : (
-                            <Square className="w-4 h-4 mr-1"/>
+                            <Square className="w-4 h-4 mr-1" />
                         )}
                     </Button>
                     <Button
@@ -150,7 +150,7 @@ export function DeleteFileGroupCard({
                         disabled={selectedFiles.size === 0}
                         className="text-gray-600 hover:text-red-600"
                     >
-                        <Trash2 className="w-4 h-4 mr-1"/>
+                        <Trash2 className="w-4 h-4 mr-1" />
                     </Button>
                 </div>
                 <CardContent className="p-4">
@@ -169,8 +169,8 @@ export function DeleteFileGroupCard({
                                                     scale: 1.5,
                                                     opacity: 0,
                                                     transition: {
-                                                        scale: {type: "spring", stiffness: 200, damping: 20},
-                                                        opacity: {duration: 0.2, ease: "easeOut"}
+                                                        scale: { type: "spring", stiffness: 200, damping: 20 },
+                                                        opacity: { duration: 0.2, ease: "easeOut" }
                                                     }
                                                 };
                                             } else {
@@ -178,8 +178,8 @@ export function DeleteFileGroupCard({
                                                     scale: 0,
                                                     opacity: 0,
                                                     transition: {
-                                                        scale: {type: "spring", stiffness: 200, damping: 20},
-                                                        transition: {duration: 0.2, ease: "easeInOut"}
+                                                        scale: { type: "spring", stiffness: 200, damping: 20 },
+                                                        transition: { duration: 0.2, ease: "easeInOut" }
                                                     }
                                                 };
                                             }
@@ -188,11 +188,17 @@ export function DeleteFileGroupCard({
                                         return (
                                             <motion.div
                                                 key={file.id}
+                                                layout
+                                                transition={{
+                                                    type: "spring",
+                                                    stiffness: 300,
+                                                    damping: 30,
+                                                    opacity: { duration: 0.2 }
+                                                }}
                                                 className="w-48 h-48 overflow-hidden shrink-0 rounded-lg"
-                                                initial={{scale: 1, opacity: 1}}
-                                                animate={{scale: 1, opacity: 1}}
+                                                initial={{ scale: 1, opacity: 1 }}
+                                                animate={{ scale: 1, opacity: 1 }}
                                                 exit={exitAnimation}
-                                                transition={{layout: {duration: 0.3, ease: "easeInOut"}}}
                                             >
                                                 <FilePreview
                                                     file={file}
@@ -205,7 +211,7 @@ export function DeleteFileGroupCard({
                                 </AnimatePresence>
                             </div>
                         </div>
-                        <ScrollBar orientation="horizontal"/>
+                        <ScrollBar orientation="horizontal" />
                     </ScrollArea>
                     <Button
                         variant="ghost"
@@ -223,14 +229,14 @@ export function DeleteFileGroupCard({
                     <AnimatePresence>
                         {isExpanded && (
                             <motion.div
-                                initial={{height: 0, opacity: 0}}
-                                animate={{height: "auto", opacity: 1}}
-                                exit={{height: 0, opacity: 0}}
-                                transition={{duration: 0.3, ease: "easeInOut"}}
+                                initial={{ height: 0, opacity: 0 }}
+                                animate={{ height: "auto", opacity: 1 }}
+                                exit={{ height: 0, opacity: 0 }}
+                                transition={{ duration: 0.3, ease: "easeInOut" }}
                                 className="overflow-hidden"
                             >
                                 <div className="mt-2 p-2 bg-gray-50 rounded-lg border">
-                                    <DirectoryTree paths={files.map(file => file.path)}/>
+                                    <DirectoryTree paths={files.map(file => file.path)} />
                                 </div>
                             </motion.div>
                         )}
@@ -240,19 +246,19 @@ export function DeleteFileGroupCard({
             <AnimatePresence>
                 {showDeleteConfirm && (
                     <motion.div
-                        className="fixed inset-0 bg-black/50 flex items-center justify-center z-50"
-                        initial={{opacity: 0}}
-                        animate={{opacity: 1}}
-                        exit={{opacity: 0}}
-                        transition={{duration: 0.2}}
+                        className="fixed inset-0 bg-black/80 flex items-center justify-center z-50"
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        exit={{ opacity: 0 }}
+                        transition={{ duration: 0.2 }}
                         onClick={cancelDelete}
                     >
                         <motion.div
                             className="bg-white rounded-lg p-6 max-w-sm w-full shadow-xl"
-                            initial={{scale: 0.8, opacity: 0}}
-                            animate={{scale: 1, opacity: 1}}
-                            exit={{scale: 0.8, opacity: 0}}
-                            transition={{duration: 0.2}}
+                            initial={{ scale: 0.8, opacity: 0 }}
+                            animate={{ scale: 1, opacity: 1 }}
+                            exit={{ scale: 0.8, opacity: 0 }}
+                            transition={{ duration: 0.2 }}
                             onClick={(e) => e.stopPropagation()}
                         >
                             <h3 className="text-lg font-semibold text-gray-800 mb-2">

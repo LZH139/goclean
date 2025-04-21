@@ -270,14 +270,14 @@ export default function FilesPage() {
                 )}
 
                 {/* 加载更多提示 */}
-                {showContent && (
-                    <div className="w-full flex justify-center py-4">
-                        {loadingMore && <p className="text-gray-500">Loading more...</p>}
-                        {!loadingMore && !hasMoreFiles && files.length > 0 && (
-                            <p className="text-gray-500">All files loaded</p>
-                        )}
-                    </div>
-                )}
+                {/*{showContent && (*/}
+                {/*    <div className="w-full flex justify-center py-4">*/}
+                {/*        {loadingMore && <p className="text-gray-500">Loading more...</p>}*/}
+                {/*        {!loadingMore && !hasMoreFiles && files.length > 0 && (*/}
+                {/*            <p className="text-gray-500"></p>*/}
+                {/*        )}*/}
+                {/*    </div>*/}
+                {/*)}*/}
             </div>
 
             {/* 文件预览模态窗口 */}

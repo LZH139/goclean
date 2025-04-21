@@ -2,19 +2,19 @@ import { FileInfo } from "@/types/file.ts";
 import { useState, useEffect, useRef, useMemo } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 
-// 定义链表节点
 interface LinkedListNode {
     file: FileInfo;
     next: LinkedListNode | null;
     prev: LinkedListNode | null;
 }
 
-// 预览内容类型
 interface PreviewData {
     content: string | null;
     clearContent: string | null;
     type: "image" | "text" | null;
     error: boolean;
+    width?: number;
+    height?: number;
 }
 
 interface FilePreviewModalProps {
@@ -35,7 +35,6 @@ export function FilePreviewModal({
     const [currentNode, setCurrentNode] = useState<LinkedListNode | null>(null);
     const [previewCache, setPreviewCache] = useState<Map<string, PreviewData>>(new Map());
 
-    // 创建环形链表
     const createCircularLinkedList = (files: FileInfo[], startIndex: number): LinkedListNode | null => {
         const validFiles = files.filter((file) => file?.preview);
         if (validFiles.length === 0) return null;
@@ -64,7 +63,6 @@ export function FilePreviewModal({
         return nodes[0];
     };
 
-    // 同步受控的 isOpen 状态并初始化链表
     useEffect(() => {
         setIsOpen(controlledIsOpen);
         if (controlledIsOpen) {
@@ -73,20 +71,17 @@ export function FilePreviewModal({
         }
     }, [controlledIsOpen, initialIndex, files]);
 
-    // 加载预览内容的函数
     const loadPreview = async (file: FileInfo): Promise<PreviewData> => {
         if (!file?.preview) {
             return { content: null, clearContent: null, type: null, error: true };
         }
 
-        // 检查缓存
         const cached = previewCache.get(file.preview);
         if (cached) {
             return cached;
         }
 
         try {
-            // 并行加载预览和清晰图片
             const [previewResponse, clearResponse] = await Promise.all([
                 fetch(`/api/preview/${file.preview}`),
                 file.preview.endsWith(".jpg") ? fetch(`/api/clear-preview/${file.id}`) : null,
@@ -94,16 +89,34 @@ export function FilePreviewModal({
 
             if (!previewResponse.ok) throw new Error("Failed to fetch preview");
             const previewData = await previewResponse.json();
-            if (!previewData?.content) throw new Error("Invalid preview content");
+
+            if (previewData.content === undefined) throw new Error("Invalid preview content");
 
             let content: string | null = null;
             let clearContent: string | null = null;
             let type: "image" | "text" | null = null;
+            let width: number | undefined;
+            let height: number | undefined;
 
             if (file.preview.endsWith(".jpg")) {
                 const base64Prefix = `data:${previewData.contentType};base64,`;
-                content = base64Prefix + previewData.content;
+                content = previewData.content ? base64Prefix + previewData.content : null;
                 type = "image";
+
+                if (!content) throw new Error("Empty image content");
+
+                if (previewData.width && previewData.height) {
+                    width = previewData.width;
+                    height = previewData.height;
+                } else {
+                    const img = new Image();
+                    img.src = content;
+                    await new Promise((resolve) => {
+                        img.onload = resolve;
+                    });
+                    width = img.width;
+                    height = img.height;
+                }
 
                 if (clearResponse && clearResponse.ok) {
                     const clearData = await clearResponse.json();
@@ -112,13 +125,22 @@ export function FilePreviewModal({
                     clearContent = content;
                 }
             } else if (file.preview.endsWith(".txt")) {
-                content = previewData.content.slice(0, 500);
+                content = previewData.content?.slice(0, 500) || '';
                 type = "text";
+                width = 1080;
+                height = 1080;
             } else {
                 throw new Error("Unsupported preview type");
             }
 
-            const previewDataResult: PreviewData = { content, clearContent, type, error: false };
+            const previewDataResult: PreviewData = {
+                content,
+                clearContent,
+                type,
+                error: false,
+                width,
+                height
+            };
             setPreviewCache((prev) => new Map(prev).set(file.preview, previewDataResult));
             return previewDataResult;
         } catch (err) {
@@ -129,7 +151,6 @@ export function FilePreviewModal({
         }
     };
 
-    // 预加载当前、上一个和下一个文件的预览
     useEffect(() => {
         if (isOpen && currentNode) {
             const filesToLoad = [
@@ -146,7 +167,6 @@ export function FilePreviewModal({
         }
     }, [currentNode, isOpen]);
 
-    // 控制页面滚动
     useEffect(() => {
         if (isOpen) {
             document.body.style.overflow = "hidden";
@@ -156,7 +176,6 @@ export function FilePreviewModal({
         };
     }, [isOpen]);
 
-    // 切换到上一个文件
     const handlePrevious = (e: React.MouseEvent) => {
         e.stopPropagation();
         if (currentNode?.prev) {
@@ -164,7 +183,6 @@ export function FilePreviewModal({
         }
     };
 
-    // 切换到下一个文件
     const handleNext = (e: React.MouseEvent) => {
         e.stopPropagation();
         if (currentNode?.next) {
@@ -172,91 +190,167 @@ export function FilePreviewModal({
         }
     };
 
-    // 关闭模态框
     const handleModalClose = (e: React.MouseEvent) => {
         e.stopPropagation();
         setIsOpen(false);
-        if (onClose) {
-            onClose();
-        }
+        onClose?.();
     };
 
-    // 获取当前文件的预览数据
     const currentPreview = useMemo(() => {
         if (!currentNode) return { content: null, clearContent: null, type: null, error: false };
         return previewCache.get(currentNode.file.preview) || { content: null, clearContent: null, type: null, error: false };
     }, [currentNode, previewCache]);
 
-    // 如果模态框未打开、没有当前节点或有错误，则不渲染
+    const modalStyle = useMemo(() => {
+        if (!currentPreview.width || !currentPreview.height) {
+            return {};
+        }
+
+        let width: number;
+        let height: number;
+
+        if (currentPreview.type === "text") {
+            width = 1080;
+            height = 1080;
+        } else if (currentPreview.width === 1080) {
+            width = 1080;
+            height = currentPreview.height;
+        } else if (currentPreview.height === 1080) {
+            width = currentPreview.width;
+            height = 1080;
+        } else {
+            const ratio = currentPreview.width / currentPreview.height;
+            if (ratio > 1) {
+                width = 1080;
+                height = Math.floor(1080 / ratio);
+            } else {
+                height = 1080;
+                width = Math.floor(1080 * ratio);
+            }
+        }
+
+        const maxWidth = Math.floor(window.innerWidth * 0.9);
+        const maxHeight = Math.floor(window.innerHeight * 0.9);
+
+        if (width > maxWidth) {
+            const ratio = width / height;
+            width = maxWidth;
+            height = Math.floor(width / ratio);
+        }
+
+        if (height > maxHeight) {
+            const ratio = width / height;
+            height = maxHeight;
+            width = Math.floor(height * ratio);
+        }
+
+        return {
+            width: `${width}px`,
+            height: `${height}px`,
+            padding: 0,
+            margin: 0,
+            overflow: 'hidden'
+        };
+    }, [currentPreview]);
+
+    const imageContainerStyle = useMemo(() => ({
+        width: '100%',
+        height: '100%',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: 0,
+        margin: 0,
+        overflow: 'hidden',
+        backgroundColor: currentPreview.type === 'text' ? '#fff' : 'transparent'
+    }), [currentPreview.type]);
+
+    const getNavButtonStyle = (direction: 'left' | 'right') => ({
+        position: 'fixed',
+        top: '50%',
+        transform: 'translateY(-50%)',
+        [direction]: '10%',
+        backgroundColor: 'rgba(255, 255, 255, 0.3)',
+        borderRadius: '9999px',
+        padding: '12px',
+        zIndex: 50,
+        backdropFilter: 'blur(8px)',
+        transition: 'background-color 0.2s',
+    } as React.CSSProperties);
+
     if (!isOpen || !currentNode || currentPreview.error) return null;
 
     return (
         <AnimatePresence>
             <motion.div
-                className="fixed inset-0 bg-black/50 flex items-center justify-center z-50"
+                className="fixed inset-0 bg-black/80 flex items-center justify-center z-50"
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 onClick={handleModalClose}
             >
+                {files.filter((file) => file?.preview).length > 1 && (
+                    <>
+                        <button
+                            style={getNavButtonStyle('left')}
+                            onClick={handlePrevious}
+                            onMouseEnter={(e) => e.currentTarget.style.backgroundColor = 'rgba(255, 255, 255, 0.5)'}
+                            onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'rgba(255, 255, 255, 0.3)'}
+                        >
+                            <svg className="w-6 h-6" fill="none" stroke="#000000" viewBox="0 0 24 24">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
+                            </svg>
+                        </button>
+                        <button
+                            style={getNavButtonStyle('right')}
+                            onClick={handleNext}
+                            onMouseEnter={(e) => e.currentTarget.style.backgroundColor = 'rgba(255, 255, 255, 0.5)'}
+                            onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'rgba(255, 255, 255, 0.3)'}
+                        >
+                            <svg className="w-6 h-6" fill="none" stroke="#000000" viewBox="0 0 24 24">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                            </svg>
+                        </button>
+                    </>
+                )}
+
                 <motion.div
                     ref={modalRef}
-                    className="bg-white rounded-lg max-w-3xl w-full max-h-[80vh] overflow-auto relative"
-                    initial={{ scale: 0.8, opacity: 0 }}
-                    animate={{ scale: 1, opacity: 1 }}
-                    exit={{ scale: 0.8, opacity: 0 }}
+                    className="rounded-lg overflow-hidden relative"
+                    style={{...modalStyle, backgroundColor: currentPreview.type === 'text' ? '#fff' : 'transparent'}}
+                    initial={{scale: 0.8, opacity: 0}}
+                    animate={{scale: 1, opacity: 1}}
+                    exit={{scale: 0.8, opacity: 0}}
                     onClick={(e) => e.stopPropagation()}
                 >
-                    <button
-                        className="absolute top-2 right-2 p-1 bg-white/50 rounded-full hover:bg-white/70 transition-colors z-50"
-                        style={{ backdropFilter: "blur(8px)" }}
-                        onClick={handleModalClose}
-                    >
-                        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                        </svg>
-                    </button>
-
-                    {files.filter((file) => file?.preview).length > 1 && (
-                        <>
-                            <button
-                                className="absolute left-4 top-1/2 -translate-y-1/2 p-3 bg-white/30 rounded-full hover:bg-white/50 z-50"
-                                style={{ backdropFilter: "blur(8px)" }}
-                                onClick={handlePrevious}
-                            >
-                                <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
-                                </svg>
-                            </button>
-                            <button
-                                className="absolute right-4 top-1/2 -translate-y-1/2 p-3 bg-white/30 rounded-full hover:bg-white/50 z-50"
-                                style={{ backdropFilter: "blur(8px)" }}
-                                onClick={handleNext}
-                            >
-                                <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-                                </svg>
-                            </button>
-                        </>
-                    )}
-
-                    {currentPreview.type === "image" && currentPreview.content ? (
-                        <motion.img
-                            key={currentNode.file.preview}
-                            src={currentPreview.clearContent || currentPreview.content}
-                            className="w-full h-auto max-h-[80vh] object-contain"
-                            alt="预览"
-                            initial={{ opacity: 0 }}
-                            animate={{ opacity: 1 }}
-                            transition={{ duration: 0.2 }}
-                        />
-                    ) : currentPreview.type === "text" && currentPreview.content ? (
-                        <div className="p-6">
-                            <pre className="text-sm text-gray-600 whitespace-pre-wrap font-mono">{currentPreview.content}</pre>
-                        </div>
-                    ) : (
-                        <div className="p-6 text-center text-gray-600">Loading...</div>
-                    )}
+                    <div style={imageContainerStyle}>
+                        {currentPreview.type === "image" && currentPreview.content ? (
+                            <motion.img
+                                key={currentNode.file.preview}
+                                src={currentPreview.clearContent || currentPreview.content}
+                                style={{
+                                    width: '100%',
+                                    height: '100%',
+                                    objectFit: 'contain',
+                                    display: 'block',
+                                }}
+                                alt="预览"
+                                initial={{ opacity: 0 }}
+                                animate={{ opacity: 1 }}
+                                transition={{ duration: 0.2 }}
+                            />
+                        ) : currentPreview.type === "text" ? (
+                            <div className="p-6 w-full h-full overflow-auto bg-white">
+                                <pre className="text-sm text-gray-600 whitespace-pre-wrap font-mono">
+                                    {currentPreview.content}
+                                </pre>
+                            </div>
+                        ) : (
+                            <div className="p-6 text-center text-gray-600 flex items-center justify-center h-full">
+                                Loading...
+                            </div>
+                        )}
+                    </div>
                 </motion.div>
             </motion.div>
         </AnimatePresence>
