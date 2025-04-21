@@ -75,8 +75,7 @@ export default function LargeFilePage() {
                 )}
 
                 {showContent && (
-
-                    <div className="space-y-6">
+                    <div className="space-y-6 -mt-6">
                         <AnimatePresence>
                             {fileGroups
                                 .filter((group: FileGroup) => !deletedGroups.has(group.id))

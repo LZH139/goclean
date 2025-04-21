@@ -8,7 +8,6 @@ import (
 	"github.com/asdine/storm/v3"
 	"github.com/gofiber/fiber/v3"
 	"goclean/cleaner"
-	"goclean/config"
 	"goclean/log"
 	"image/jpeg"
 	"io/fs"
@@ -28,7 +27,7 @@ type API struct {
 func NewAPI(rootDir string, assets embed.FS) *API {
 	log.Info().Str("rootDir", rootDir).Msg("Creating new API instance")
 	app := fiber.New()
-	cleanerInstance := cleaner.NewCleaner(rootDir, config.PreviewPath)
+	cleanerInstance := cleaner.NewCleaner(rootDir)
 	api := &API{
 		app:     app,
 		cleaner: cleanerInstance,

@@ -21,7 +21,7 @@ export function Header({title, onBack, children}: HeaderProps) {
     };
 
     return (
-        <div className="sticky top-0 z-50 bg-white p-4 border-b">
+        <div className="sticky top-0 z-50 bg-white p-4 border-b mb-6">
             <div className="flex items-center px-4">
                 <div className="flex-none">
                     <Button

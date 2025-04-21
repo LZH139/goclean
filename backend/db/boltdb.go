@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"goclean/config"
 	"os"
+	"path"
 	"path/filepath"
 	"sync"
 
@@ -24,7 +25,7 @@ var once sync.Once
 func GetDB() (*StormDB, error) {
 	var err error
 	once.Do(func() {
-		instance, err = initStormDB(config.DefaultDBFile)
+		instance, err = initStormDB(path.Join(config.GocleanPath, config.DefaultDBFile))
 	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to initialize database: %w", err)

@@ -18,8 +18,10 @@ import (
 	"io/fs"
 	"math"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 )
@@ -43,11 +45,11 @@ type Cleaner struct {
 	scanProgress ScanProgress
 }
 
-func NewCleaner(rootDir string, PreviewFolder string) *Cleaner {
+func NewCleaner(rootDir string) *Cleaner {
 
 	return &Cleaner{
 		RootDir:       rootDir,
-		PreviewFolder: PreviewFolder,
+		PreviewFolder: path.Join(config.GocleanPath, config.PreviewFolderName),
 		logger:        log.Logger,
 	}
 }
@@ -111,8 +113,37 @@ func (c *Cleaner) Scan() error {
 		return fmt.Errorf("scan already in progress")
 	}
 
-	// First pass: count total files
-	totalFiles, err := utils.CountFiles(c.RootDir)
+	// Get absolute path of gocleanPath to ignore
+	gocleanAbsPath, err := filepath.Abs(config.GocleanPath)
+	if err != nil {
+		c.logger.Warn().Err(err).Msg("Failed to get absolute path of gocleanPath")
+		gocleanAbsPath = config.GocleanPath // Fallback to relative path
+	}
+
+	c.logger.Info().Str("ignored_path", gocleanAbsPath).Msg("Will ignore gocleanPath directory")
+
+	// First pass: count total files (excluding gocleanPath)
+	totalFiles := int64(0)
+	err = filepath.WalkDir(c.RootDir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+
+		// Skip gocleanPath directory
+		absPath, err := filepath.Abs(path)
+		if err == nil && strings.HasPrefix(absPath, gocleanAbsPath) {
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+
+		if !d.IsDir() {
+			totalFiles++
+		}
+		return nil
+	})
+
 	if err != nil {
 		c.logger.Error().Err(err).Msg("Failed to count files")
 		return fmt.Errorf("failed to count files: %v", err)
@@ -156,6 +187,16 @@ func (c *Cleaner) Scan() error {
 			c.logger.Error().Err(err).Str("path", path).Msg("Error during directory walk")
 			return nil
 		}
+
+		// Skip gocleanPath directory
+		absPath, err := filepath.Abs(path)
+		if err == nil && strings.HasPrefix(absPath, gocleanAbsPath) {
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+
 		if d.IsDir() {
 			return nil
 		}

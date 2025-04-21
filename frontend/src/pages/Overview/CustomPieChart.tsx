@@ -3,7 +3,6 @@ import {useNavigate} from "react-router-dom";
 import {COLORS, fileTypePieData} from "@/types/graph.ts";
 import {formatFileSize} from "@/pages/untils/utils.tsx";
 
-
 const CustomTooltip: React.FC<TooltipProps<number, string>> = ({active, payload}) => {
     if (active && payload && payload.length) {
         const data = payload[0].payload;
@@ -39,7 +38,6 @@ export default function CustomPieChart({data}: CustomPieChartProps) {
     const displayData = data && data.length > 0
         ? [...data].sort((a, b) => b.percentage - a.percentage)
         : [];
-
 
     const outerRadius = 150; // 调整为更小的数值，确保图表能完整显示
     const labelOffset = 15 * 5; // 减小标签偏移量
@@ -127,7 +125,7 @@ export default function CustomPieChart({data}: CustomPieChartProps) {
     };
 
     return (
-        <div className="h-[600px] w-full">
+        <div className="h-[600px] w-full flex justify-center items-center">
             <ResponsiveContainer width="100%" height="100%" className="no-focus">
                 <PieChart>
                     <Pie
@@ -168,8 +166,8 @@ export default function CustomPieChart({data}: CustomPieChartProps) {
                                 className="text-sm hover:text-blue-600 transition-colors cursor-pointer"
                                 onClick={() => handleLegendClick(value)}
                             >
-                                                {value}
-                                            </span>
+                                {value}
+                            </span>
                         )}
                     />
                 </PieChart>

@@ -2,14 +2,15 @@ package utils
 
 import (
 	"crypto/md5"
-	"crypto/sha256"
-	"encoding/hex"
+	"errors"
 	"fmt"
 	"github.com/google/uuid"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/gabriel-vasile/mimetype"
 )
@@ -18,15 +19,10 @@ import (
 // If the MIME type is not recognized or file has no extension, returns "unknown".
 func GetFileType(filePath string) string {
 	// Detect MIME type using mimetype library
-	mime, err := mimetype.DetectFile(filePath)
-	if err != nil {
-		// If detection fails, fallback to extension
-		return getTypeFromExtension(filePath)
-	}
-
+	mimetype.SetLimit(1024 * 1024)
 	// Map MIME types to file types
 	mimeToType := map[string]string{
-		"application/octet-stream":    "unknown",
+		"application/octet-stream":    "binary",
 		"image/x-xpixmap":             "xpm",
 		"application/x-7z-compressed": "7z",
 		"application/zip":             "zip",
@@ -49,7 +45,7 @@ func GetFileType(filePath string) string {
 		"application/vnd.sun.xml.calc":                             "sxc",
 		"application/pdf":                                          "pdf",
 		"application/vnd.fdf":                                      "fdf",
-		"application/x-ole-storage":                                "unknown",
+		"application/x-ole-storage":                                "ole",
 		"application/x-ms-installer":                               "msi",
 		"application/vnd.ms-outlook":                               "msg",
 		"application/vnd.ms-excel":                                 "xls",
@@ -63,7 +59,7 @@ func GetFileType(filePath string) string {
 		"audio/ogg":                                                "oga",
 		"video/ogg":                                                "ogv",
 		"image/png":                                                "png",
-		"image/vnd.mozilla.apng":                                   "png",
+		"image/vnd.mozilla.apng":                                   "apng",
 		"image/jpeg":                                               "jpg",
 		"image/jxl":                                                "jxl",
 		"image/jp2":                                                "jp2",
@@ -73,12 +69,12 @@ func GetFileType(filePath string) string {
 		"image/gif":                                                "gif",
 		"image/webp":                                               "webp",
 		"application/vnd.microsoft.portable-executable":            "exe",
-		"application/x-elf":                                        "unknown",
-		"application/x-object":                                     "unknown",
-		"application/x-executable":                                 "unknown",
+		"application/x-elf":                                        "elf",
+		"application/x-object":                                     "object",
+		"application/x-executable":                                 "executable",
 		"application/x-sharedlib":                                  "so",
-		"application/x-coredump":                                   "unknown",
-		"application/x-archive":                                    "a",
+		"application/x-coredump":                                   "coredump",
+		"application/x-archive":                                    "archive",
 		"application/vnd.debian.binary-package":                    "deb",
 		"application/x-tar":                                        "tar",
 		"application/x-xar":                                        "xar",
@@ -102,17 +98,13 @@ func GetFileType(filePath string) string {
 		"image/avif":                                               "avif",
 		"video/3gpp":                                               "3gp",
 		"video/3gpp2":                                              "3g2",
-		"audio/mp4":                                                "mp4",
+		"audio/mp4":                                                "m4a",
 		"video/x-m4v":                                              "m4v",
-		"audio/x-m4a":                                              "m4a",
 		"image/heic":                                               "heic",
-		"image/heic-sequence":                                      "heic",
 		"image/heif":                                               "heif",
-		"image/heif-sequence":                                      "heif",
 		"video/mj2":                                                "mj2",
 		"video/vnd.dvb.file":                                       "dvb",
 		"video/webm":                                               "webm",
-		"audio/webm":                                               "webm",
 		"video/x-msvideo":                                          "avi",
 		"video/x-flv":                                              "flv",
 		"video/x-matroska":                                         "mkv",
@@ -159,12 +151,11 @@ func GetFileType(filePath string) string {
 		"application/lzip":                                         "lz",
 		"application/x-bittorrent":                                 "torrent",
 		"application/x-cpio":                                       "cpio",
-		"application/tzif":                                         "unknown",
+		"application/tzif":                                         "tzif",
 		"image/x-xcf":                                              "xcf",
 		"image/x-gimp-pat":                                         "pat",
 		"image/x-gimp-gbr":                                         "gbr",
 		"model/gltf-binary":                                        "glb",
-		"application/x-installshield":                              "cab",
 		"image/jxr":                                                "jxr",
 		"application/vnd.apache.parquet":                           "parquet",
 		"text/plain":                                               "txt",
@@ -203,14 +194,22 @@ func GetFileType(filePath string) string {
 		"text/vtt":                                               "vtt",
 	}
 
+	var mimeStr string
+	mime, err := mimetype.DetectFile(filePath)
+	if err != nil {
+		goto otherDetecter
+	}
 	// Get the MIME type string
-	mimeStr := mime.String()
+	mimeStr = mime.String()
 	if fileType, exists := mimeToType[mimeStr]; exists {
 		return fileType
 	}
-
-	// Fallback to extension if MIME type is not in the map
-	return getTypeFromExtension(filePath)
+otherDetecter:
+	fileType, err := getTypeByReading(filePath)
+	if err != nil {
+		return getTypeFromExtension(filePath)
+	}
+	return fileType
 }
 
 // getTypeFromExtension extracts the file extension and returns it as the file type.
@@ -221,6 +220,27 @@ func getTypeFromExtension(filePath string) string {
 		return "unknown"
 	}
 	return strings.ToLower(ext)
+}
+
+func getTypeByReading(filePath string) (string, error) {
+	file, err := os.Open(filePath)
+	if err != nil {
+		return "", err
+	}
+	defer file.Close()
+
+	// 读取文件前512字节用于检测
+	buffer := make([]byte, 512)
+	n, err := file.Read(buffer)
+	if err != nil && err != io.EOF {
+		return "", err
+	}
+	buffer = buffer[:n]
+
+	if isTextContent(buffer) {
+		return "txt", nil
+	}
+	return "", errors.New("unknown file type")
 }
 
 // CalculateFileHash computes MD5 hash of a file
@@ -238,12 +258,6 @@ func CalculateFileHash(filePath string) (string, error) {
 	return fmt.Sprintf("%x", hash.Sum(nil)), nil
 }
 
-func GenerateIDFromPath(path string) string {
-	hash := sha256.New()
-	hash.Write([]byte(path))
-	return hex.EncodeToString(hash.Sum(nil))
-}
-
 func PathToUUID(path string) uuid.UUID {
 	// 标准化路径：清理并统一使用正斜杠
 	cleanedPath := filepath.ToSlash(filepath.Clean(path))
@@ -253,4 +267,49 @@ func PathToUUID(path string) uuid.UUID {
 
 	// 生成UUID版本5（基于SHA-1）
 	return uuid.NewSHA1(ns, []byte(cleanedPath))
+}
+
+// isTextContent 通过内容判断是否为文本
+func isTextContent(data []byte) bool {
+	// 空文件视为文本
+	if len(data) == 0 {
+		return true
+	}
+
+	// 先检查UTF-8有效性
+	if utf8.Valid(data) {
+		for i := 0; i < len(data); {
+			r, size := utf8.DecodeRune(data[i:])
+
+			// 允许：可打印字符、空格、制表符、换行符、回车符
+			if !unicode.IsPrint(r) &&
+				!unicode.IsSpace(r) &&
+				r != '\t' &&
+				r != '\n' &&
+				r != '\r' {
+				return false
+			}
+			i += size
+		}
+		return true
+	}
+
+	// 非UTF-8时检查ASCII
+	return isASCII(data)
+}
+
+// isASCII 检查是否全部为ASCII可打印字符或允许的控制字符
+func isASCII(data []byte) bool {
+	for _, b := range data {
+		if b < 0x20 {
+			// 只允许的ASCII控制字符：\t, \n, \r
+			if b != 0x09 && b != 0x0A && b != 0x0D {
+				return false
+			}
+		} else if b > 0x7E {
+			// 非ASCII字符
+			return false
+		}
+	}
+	return true
 }

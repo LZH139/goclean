@@ -1,5 +1,6 @@
-import {useState, useEffect} from "react";
-import {Card, CardContent, CardHeader, CardTitle} from "@/components/ui/card";
+import {useState, useEffect, useRef} from "react";
+import {animate, stagger} from "framer-motion";
+import {Card, CardHeader, CardTitle, CardContent} from "@/components/ui/card";
 import ActionsCard from "./ActionsCard";
 import "./Overview.css";
 import {Graph} from "@/types/graph.ts";
@@ -14,6 +15,7 @@ export default function OverviewPage() {
         message: "",
     });
     const [fileData, setFileData] = useState<Graph | null>(null);
+    const containerRef = useRef<HTMLDivElement>(null);
 
     // Fetch stats function to avoid code duplication
     const fetchStats = async () => {
@@ -67,9 +69,61 @@ export default function OverviewPage() {
         };
     }, []);
 
+    // Wavy text animation effect for "GoC"
+    useEffect(() => {
+        if (!containerRef.current) return;
+
+        const wavyElement = containerRef.current.querySelector(".wavy");
+        if (!wavyElement) return;
+
+        // Split "GoC" into characters and wrap in spans, keep "lean" static
+        const text = "GoC"; // Only animate "GoC"
+        wavyElement.innerHTML = text
+            .split("")
+            .map((char) => `<span class="split-char">${char}</span>`)
+            .join("");
+
+        const chars = wavyElement.querySelectorAll(".split-char");
+        containerRef.current.style.visibility = "visible";
+
+        const staggerDelay = 0.15;
+
+        animate(
+            chars,
+            {y: [-10, 10]},
+            {
+                repeat: Infinity,
+                repeatType: "mirror",
+                ease: "easeInOut",
+                duration: 2,
+                delay: stagger(staggerDelay, {
+                    startDelay: -staggerDelay * chars.length,
+                }),
+            }
+        );
+    }, []);
+
     return (
         <div className="container mx-auto p-6">
-            <h1 className="text-3xl font-bold mb-6">GoClean</h1>
+            <div className="wavy-container" ref={containerRef}>
+                <h1 className="text-3xl font-bold mb-6">
+                    <span className="wavy">GoC</span>lean
+                </h1>
+                <style>{`
+          .wavy-container {
+            display: flex;
+            justify-content: flex-start;
+            align-items: center;
+            width: 100%;
+            visibility: hidden;
+          }
+
+          .split-char {
+            will-change: transform;
+            display: inline-block;
+          }
+        `}</style>
+            </div>
             <div className="flex flex-col md:flex-row gap-6">
                 <Card className="w-full md:w-[70%]">
                     <CardHeader
@@ -88,7 +142,7 @@ export default function OverviewPage() {
                         </div>
                     </CardHeader>
                     <CardContent>
-                        <div className="h-[600px] w-full">
+                        <div className="h-[600px] w-full flex justify-center items-center">
                             {isLoading ? (
                                 <div className="flex items-center justify-center h-full">
                                     <p className="text-gray-500">Loading...</p>
@@ -102,12 +156,12 @@ export default function OverviewPage() {
                                     <p className="text-gray-500">Please Scan</p>
                                 </div>
                             ) : (
-                                <CustomPieChart data={fileData.fileTypePieData} />
+                                <CustomPieChart data={fileData.fileTypePieData}/>
                             )}
                         </div>
                     </CardContent>
                 </Card>
-                <ActionsCard />
+                <ActionsCard/>
             </div>
         </div>
     );

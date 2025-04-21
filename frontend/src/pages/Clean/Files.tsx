@@ -1,13 +1,13 @@
-import { useState, useEffect, useRef } from "react";
-import { useLocation } from "react-router-dom";
-import { FilePreview } from "../../components/file/FilePreview.tsx";
-import { FileInfo } from "@/types/file.ts";
-import { Header } from "../../components/file/Header";
-import { Trash2 } from "lucide-react";
-import { Button } from "@/components/ui/button.tsx";
-import { cn } from "@/lib/utils.ts";
-import { motion, AnimatePresence } from "framer-motion";
-import { FilePreviewModal } from "../../components/preview/FilePreviewModal.tsx";
+import {useState, useEffect, useRef} from "react";
+import {useLocation} from "react-router-dom";
+import {FilePreview} from "../../components/file/FilePreview.tsx";
+import {FileInfo} from "@/types/file.ts";
+import {Header} from "../../components/file/Header";
+import {Trash2} from "lucide-react";
+import {Button} from "@/components/ui/button.tsx";
+import {cn} from "@/lib/utils.ts";
+import {motion, AnimatePresence} from "framer-motion";
+import {FilePreviewModal} from "../../components/preview/FilePreviewModal.tsx";
 
 export default function FilesPage() {
     const [selectedFiles, setSelectedFiles] = useState<Set<string>>(new Set());
@@ -19,7 +19,7 @@ export default function FilesPage() {
     const [error, setError] = useState<string>(""); // 错误信息
     const [feedback] = useState<{ type: "success" | "error"; message: string } | null>(null);
     const location = useLocation();
-    const { extension } = location.state || {};
+    const {extension} = location.state || {};
     const observerRef = useRef<HTMLDivElement>(null); // 用于 IntersectionObserver 的哨兵元素
     const loadingLockRef = useRef(false); // 使用 ref 防止竞态条件
     const [showModal, setShowModal] = useState<boolean>(false); // 控制模态窗口显示
@@ -46,14 +46,14 @@ export default function FilesPage() {
                     headers: {
                         "Content-Type": "application/json",
                     },
-                    body: JSON.stringify({ fileType: extension }),
+                    body: JSON.stringify({fileType: extension}),
                 });
 
                 if (!response.ok) {
                     throw new Error("Failed to fetch files");
                 }
 
-                const { data, error } = await response.json();
+                const {data, error} = await response.json();
                 if (error) {
                     throw new Error(error);
                 }
@@ -195,58 +195,65 @@ export default function FilesPage() {
                         )}
                         onClick={handleDelete}
                     >
-                        <Trash2 className="h-4 w-4 text-red-600" />
+                        <Trash2 className="h-4 w-4 text-red-600"/>
                     </Button>
                 )}
             </Header>
 
-            {/* Content Area */}
-            <div className="flex-1 w-full flex flex-col items-center pt-4">
-                {loading && (
+            {loading && (
+                <div className="container mx-auto p-6 relative min-h-screen">
                     <div className="flex-1 flex items-center justify-center">
                         <p className="text-gray-500">Loading...</p>
                     </div>
-                )}
+                </div>
+            )}
 
-                {error && (
+            {error && (
+                <div className="container mx-auto p-6 relative min-h-screen">
                     <div className="flex-1 flex items-center justify-center">
                         <p className="text-red-500">{error}</p>
                     </div>
-                )}
+                </div>
+            )}
 
-                {showEmptyMessage && (
-                    <div className="flex-1 flex items-center justify-center">
+            {showEmptyMessage && (
+                <div className="container mx-auto p-6 relative min-h-screen">
+                    <div className="flex items-center justify-center h-64">
                         <p className="text-gray-500">No {extension} files found</p>
                     </div>
-                )}
+                </div>
+            )}
 
-                {feedback && (
-                    <p
-                        className={`text-center ${
-                            feedback.type === "success" ? "text-green-500" : "text-red-500"
-                        } mb-4`}
-                    >
-                        {feedback.message}
-                    </p>
-                )}
+            {feedback && (
+                <p
+                    className={`text-center ${
+                        feedback.type === "success" ? "text-green-500" : "text-red-500"
+                    } mb-4`}
+                >
+                    {feedback.message}
+                </p>
+            )}
 
+            {/* Content Area */}
+            <div className="flex-1 w-full flex flex-col items-center">
                 {showContent && (
                     <div className="w-full">
-                        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 justify-items-center">
+                        <div
+                            className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 justify-items-center">
                             <AnimatePresence>
                                 {filesToShow.map((file, index) => (
                                     <motion.div
                                         key={file.id}
                                         className="w-full aspect-square"
-                                        initial={{ scale: 1, opacity: 1 }}
-                                        animate={{ scale: 1, opacity: 1 }}
+                                        initial={{scale: 1, opacity: 1}}
+                                        animate={{scale: 1, opacity: 1}}
                                         exit={{
                                             scale: 0,
                                             opacity: 0,
-                                            transition: { duration: 0.2, ease: "easeInOut" },
+                                            transition: {duration: 0.2, ease: "easeInOut"},
                                         }}
                                         layout
-                                        transition={{ layout: { duration: 0.3, ease: "easeInOut" } }}
+                                        transition={{layout: {duration: 0.3, ease: "easeInOut"}}}
                                     >
                                         <FilePreview
                                             file={file}
@@ -268,16 +275,6 @@ export default function FilesPage() {
                         className="h-20 w-full"
                     ></div>
                 )}
-
-                {/* 加载更多提示 */}
-                {/*{showContent && (*/}
-                {/*    <div className="w-full flex justify-center py-4">*/}
-                {/*        {loadingMore && <p className="text-gray-500">Loading more...</p>}*/}
-                {/*        {!loadingMore && !hasMoreFiles && files.length > 0 && (*/}
-                {/*            <p className="text-gray-500"></p>*/}
-                {/*        )}*/}
-                {/*    </div>*/}
-                {/*)}*/}
             </div>
 
             {/* 文件预览模态窗口 */}

@@ -2,12 +2,13 @@ package config
 
 // Cleaner Settings
 const (
-	PreviewPath = "./goc/preview"
+	PreviewFolderName = "preview"
+	GocleanPath       = "./goc"
 )
 
 // DB Settings
 const (
-	DefaultDBFile = "./goc/db"
+	DefaultDBFile = "db"
 	SystemInfoId  = "system_info"
 )
 
