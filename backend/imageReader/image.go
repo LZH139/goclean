@@ -2,10 +2,10 @@ package imageReader
 
 import (
 	"fmt"
-	"github.com/chai2010/webp"
 	"goclean/utils"
 	"golang.org/x/image/bmp"
 	"golang.org/x/image/tiff"
+	"golang.org/x/image/webp"
 	"image"
 	"image/gif"
 	"image/jpeg"
