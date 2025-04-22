@@ -5,6 +5,12 @@ import (
 	"time"
 )
 
+type FileSummary struct {
+	ID   string
+	Path string
+	Hash string
+}
+
 type FileInfo struct {
 	ID      string `storm:"id"`
 	Name    string

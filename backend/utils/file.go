@@ -1,7 +1,6 @@
 package utils
 
 import (
-	"crypto/md5"
 	"errors"
 	"fmt"
 	"github.com/google/uuid"
@@ -9,9 +8,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/cespare/xxhash"
 	"github.com/gabriel-vasile/mimetype"
 )
 
@@ -251,10 +252,22 @@ func CalculateFileHash(filePath string) (string, error) {
 	}
 	defer file.Close()
 
-	hash := md5.New()
-	if _, err := io.Copy(hash, file); err != nil {
-		return "", err
+	hash := xxhash.New()
+	const bufferSize = 512 * 1024 // 512KB buffer
+	buffer := make([]byte, bufferSize)
+
+	for {
+		n, err := file.Read(buffer)
+		if err != nil && err != io.EOF {
+			return "", err
+		}
+		if n == 0 {
+			break
+		}
+		hash.Write(buffer[:n])
+		time.Sleep(1 * time.Millisecond) // Reduce I/O pressure
 	}
+
 	return fmt.Sprintf("%x", hash.Sum(nil)), nil
 }
 

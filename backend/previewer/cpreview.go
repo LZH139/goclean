@@ -1,17 +1,17 @@
-package imageReader
+package previewer
 
 import (
 	"bytes"
 	"fmt"
 	"github.com/disintegration/imaging"
 	"github.com/gabriel-vasile/mimetype"
-	"github.com/gen2brain/go-fitz"
-	ffmpeg "github.com/u2takey/ffmpeg-go"
+	"github.com/google/uuid"
 	"goclean/config"
 	"image"
 	"image/jpeg"
 	"os"
 	"os/exec"
+	"path/filepath"
 )
 
 // ClearPreview generates a clear preview image for images, videos, or PDFs.
@@ -57,55 +57,84 @@ func handleVideoPreview(path string) (image.Image, error) {
 		return nil, fmt.Errorf("invalid video file: %v", err)
 	}
 
-	// Extract thumbnail using ffmpeg
-	buf := bytes.NewBuffer(nil)
+	// Create temporary output file path
+	tempOutput := path + "_temp.jpg"
+
+	// Use ffmpeg command to extract thumbnail
+	cmd = exec.Command("ffmpeg",
+		"-i", path,
+		"-vf", "thumbnail",
+		"-frames:v", "1",
+		"-f", "image2",
+		"-c:v", "mjpeg",
+		"-pix_fmt", "yuvj420p",
+		"-color_range", "jpeg",
+		"-y",                 // Force overwrite output file
+		"-loglevel", "error", // Only show error logs
+		tempOutput,
+	)
+
+	// Capture stderr
 	stderrBuf := new(bytes.Buffer)
+	cmd.Stderr = stderrBuf
 
-	err := ffmpeg.Input(path, ffmpeg.KwArgs{
-		"format":          "mp4",
-		"ignore_editlist": 1,
-	}).
-		Filter("thumbnail", ffmpeg.Args{}).
-		Output("pipe:", ffmpeg.KwArgs{
-			"vframes":     1,
-			"format":      "image2",
-			"vcodec":      "mjpeg",
-			"update":      1,
-			"pix_fmt":     "yuvj420p",
-			"color_range": "jpeg",
-		}).
-		GlobalArgs("-err_detect", "ignore_err").
-		GlobalArgs("-loglevel", "error").
-		WithOutput(buf).
-		WithErrorOutput(stderrBuf).
-		OverWriteOutput().
-		Run()
-
-	if err != nil {
+	// Execute ffmpeg command
+	if err := cmd.Run(); err != nil {
 		return nil, fmt.Errorf("ffmpeg error: %v, stderr: %s", err, stderrBuf.String())
 	}
 
-	img, _, err := image.Decode(buf)
+	// Read the generated image file
+	imgFile, err := os.Open(tempOutput)
+	if err != nil {
+		return nil, fmt.Errorf("failed to open thumbnail: %v", err)
+	}
+	defer imgFile.Close()
+
+	// Decode image
+	img, _, err := image.Decode(imgFile)
 	if err != nil {
 		return nil, fmt.Errorf("image decode error: %v", err)
 	}
+
+	// Remove temporary file
+	os.Remove(tempOutput)
 
 	return compressImage(img)
 }
 
 // handlePDFPreview processes PDF files using go-fitz.
 func handlePDFPreview(path string) (image.Image, error) {
-	doc, err := fitz.New(path)
-	if err != nil {
-		return nil, fmt.Errorf("open PDF failed: %v", err)
-	}
-	defer doc.Close()
+	// Generate a temporary file path for the output image from pdftoppm
+	uniqueID := uuid.New().String()
+	tempDir := os.TempDir()
+	tempImagePath := filepath.Join(tempDir, uniqueID+".ppm")
 
-	img, err := doc.Image(0) // Get first page
+	// Run pdftoppm to convert the first page of the PDF to a PPM image
+	cmd := exec.Command("pdftoppm", "-f", "1", "-l", "1", "-singlefile", path, tempImagePath[:len(tempImagePath)-4])
+	err := cmd.Run()
 	if err != nil {
-		return nil, fmt.Errorf("extract PDF image failed: %v", err)
+		return nil, fmt.Errorf("pdftoppm failed: %v", err)
 	}
 
+	// Open the generated PPM image
+	imgFile, err := os.Open(tempImagePath)
+	if err != nil {
+		os.Remove(tempImagePath) // Clean up temporary file
+		return nil, fmt.Errorf("open PPM image failed: %v", err)
+	}
+	defer imgFile.Close()
+
+	// Decode the PPM image
+	img, _, err := image.Decode(imgFile)
+	if err != nil {
+		os.Remove(tempImagePath) // Clean up temporary file
+		return nil, fmt.Errorf("decode PPM image failed: %v", err)
+	}
+
+	// Clean up the temporary PPM file
+	os.Remove(tempImagePath)
+
+	// Compress the image using the existing compressImage function
 	return compressImage(img)
 }
 

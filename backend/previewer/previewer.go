@@ -8,6 +8,12 @@ import (
 	"compress/gzip"
 	"encoding/xml"
 	"fmt"
+	"github.com/bodgit/sevenzip"
+	"github.com/disintegration/imaging"
+	"github.com/gabriel-vasile/mimetype"
+	"github.com/google/uuid"
+	"github.com/nwaples/rardecode"
+	"github.com/tealeg/xlsx"
 	"goclean/config"
 	"goclean/log"
 	"goclean/utils"
@@ -19,14 +25,6 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-
-	"github.com/bodgit/sevenzip"
-	"github.com/disintegration/imaging"
-	"github.com/gabriel-vasile/mimetype"
-	"github.com/gen2brain/go-fitz"
-	"github.com/nwaples/rardecode"
-	"github.com/tealeg/xlsx"
-	ffmpeg "github.com/u2takey/ffmpeg-go"
 )
 
 type TreeNode struct {
@@ -421,32 +419,13 @@ func (fp *FilePreviewer) handlePPTX(filePath string) (string, error) {
 }
 
 func (fp *FilePreviewer) handleEPUB(filePath string) (string, error) {
-	doc, err := fitz.New(filePath)
+	reader := NewEPubReader()
+	content, err := reader.ReadFirstNLines(filePath, config.MaxTextLines)
 	if err != nil {
 		return "", err
 	}
-	defer doc.Close()
 
-	var content strings.Builder
-	for i := 0; i < doc.NumPage(); i++ {
-		text, err := doc.Text(i)
-		if err != nil {
-			return "", err
-		}
-		content.WriteString(text + "\n")
-
-		lines := strings.Split(content.String(), "\n")
-		if len(lines) >= config.MaxTextLines {
-			return fp.saveText(filePath, strings.Join(lines[:config.MaxTextLines], "\n"))
-		}
-	}
-
-	lines := strings.Split(content.String(), "\n")
-	if len(lines) > config.MaxTextLines {
-		lines = lines[:config.MaxTextLines]
-	}
-
-	return fp.saveText(filePath, strings.Join(lines, "\n"))
+	return fp.saveText(filePath, content)
 }
 
 type Paragraph struct {
@@ -569,40 +548,47 @@ func (fp *FilePreviewer) handleVideo(filePath string) (string, error) {
 		return "", fmt.Errorf("invalid video file: %w", err)
 	}
 
-	buf := bytes.NewBuffer(nil)
-	stderrBuf := new(bytes.Buffer) // 新增 stderr 缓冲区
+	// 创建临时输出文件路径
+	uniqueID := utils.PathToUUID(filePath).String()
+	tempOutput := filepath.Join(fp.PreviewPath, uniqueID+"_temp.jpg")
 
-	err := ffmpeg.Input(filePath, ffmpeg.KwArgs{
-		"format":          "mp4",
-		"ignore_editlist": 1,
-	}).
-		Filter("thumbnail", ffmpeg.Args{}).
-		Output("pipe:", ffmpeg.KwArgs{
-			"vframes":     1,
-			"format":      "image2",
-			"vcodec":      "mjpeg",
-			"update":      1,
-			"pix_fmt":     "yuvj420p",
-			"color_range": "jpeg",
-		}).
-		GlobalArgs("-err_detect", "ignore_err").
-		GlobalArgs("-loglevel", "error"). // 只显示错误日志
-		WithOutput(buf).                  // 标准输出到图像缓冲区
-		WithErrorOutput(stderrBuf).       // 关键修改：错误输出到独立缓冲区
-		OverWriteOutput().
-		Run()
+	// 使用 ffmpeg 命令提取视频中间部分的缩略图
+	cmd = exec.Command("ffmpeg",
+		"-i", filePath,
+		"-vf", "thumbnail",
+		"-frames:v", "1",
+		"-f", "image2",
+		"-c:v", "mjpeg",
+		"-pix_fmt", "yuvj420p",
+		"-color_range", "jpeg",
+		"-y",                 // 强制覆盖输出文件
+		"-loglevel", "error", // 只显示错误日志
+		tempOutput,
+	)
 
-	if err != nil {
-		// 使用 zerolog 记录结构化日志
+	// 捕获标准错误输出
+	stderrBuf := new(bytes.Buffer)
+	cmd.Stderr = stderrBuf
+
+	// 执行 ffmpeg 命令
+	if err := cmd.Run(); err != nil {
 		log.Error().
 			Str("filePath", filePath).
-			Str("stderr", stderrBuf.String()). // 记录 ffmpeg 原始错误输出
+			Str("stderr", stderrBuf.String()).
 			Err(err).
 			Msg("视频缩略图生成失败")
 		return "", fmt.Errorf("ffmpeg error: %w", err)
 	}
 
-	img, _, err := image.Decode(buf)
+	// 读取生成的图像文件
+	imgFile, err := os.Open(tempOutput)
+	if err != nil {
+		return "", fmt.Errorf("failed to open thumbnail: %w", err)
+	}
+	defer imgFile.Close()
+
+	// 解码图像
+	img, _, err := image.Decode(imgFile)
 	if err != nil {
 		log.Error().
 			Str("filePath", filePath).
@@ -611,21 +597,42 @@ func (fp *FilePreviewer) handleVideo(filePath string) (string, error) {
 		return "", fmt.Errorf("image decode error: %w", err)
 	}
 
+	// 删除临时文件
+	os.Remove(tempOutput)
+
 	return fp.saveImage(filePath, img)
 }
 
 func (fp *FilePreviewer) handlePDF(filePath string) (string, error) {
-	doc, err := fitz.New(filePath)
+	// Generate a temporary file path for the output image from pdftoppm
+	uniqueID := uuid.New().String()
+	tempImagePath := filepath.Join(fp.PreviewPath, uniqueID+".ppm")
+
+	// Run pdftoppm to convert the first page of the PDF to a PPM image
+	cmd := exec.Command("pdftoppm", "-f", "1", "-l", "1", "-singlefile", filePath, tempImagePath[:len(tempImagePath)-4])
+	err := cmd.Run()
 	if err != nil {
 		return "", err
 	}
-	defer doc.Close()
 
-	img, err := doc.Image(0)
+	// Open the generated PPM image
+	imgFile, err := os.Open(tempImagePath)
 	if err != nil {
+		os.Remove(tempImagePath) // Clean up temporary file
+		return "", err
+	}
+	defer imgFile.Close()
+
+	img, _, err := image.Decode(imgFile)
+	if err != nil {
+		os.Remove(tempImagePath) // Clean up temporary file
 		return "", err
 	}
 
+	// Clean up the temporary PPM file
+	os.Remove(tempImagePath)
+
+	// Save the image using the existing saveImage function
 	return fp.saveImage(filePath, img)
 }
 

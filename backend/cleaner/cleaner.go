@@ -43,14 +43,88 @@ type Cleaner struct {
 	scanMutex    sync.Mutex
 	isScanning   bool
 	scanProgress ScanProgress
+
+	// 异步预览处理
+	previewChan chan models.FileInfo
+
+	ignorePathList []string
 }
 
 func NewCleaner(rootDir string) *Cleaner {
 
-	return &Cleaner{
-		RootDir:       rootDir,
-		PreviewFolder: path.Join(config.GocleanPath, config.PreviewFolderName),
-		logger:        log.Logger,
+	c := &Cleaner{
+		RootDir:        rootDir,
+		PreviewFolder:  path.Join(config.GocleanPath, config.PreviewFolderName),
+		logger:         log.Logger,
+		previewChan:    make(chan models.FileInfo, 100000),
+		ignorePathList: []string{},
+	}
+
+	// 忽略该程序自身的配置目录
+	gocleanAbsPath, err := filepath.Abs(config.GocleanPath)
+	if err != nil {
+		c.logger.Warn().Err(err).Msg("Failed to get absolute path of gocleanPath")
+		gocleanAbsPath = config.GocleanPath // Fallback to relative path
+	}
+	c.logger.Info().Str("ignored_path", gocleanAbsPath).Msg("Will ignore gocleanPath directory")
+
+	selfPath, err := os.Executable()
+	if err != nil {
+		c.logger.Warn().Err(err).Msg("Failed to get executable path")
+	} else {
+		selfPath, err = filepath.Abs(selfPath)
+		if err != nil {
+			c.logger.Warn().Err(err).Msg("Failed to get absolute path of executable")
+		}
+	}
+	c.logger.Info().Str("ignored_path", selfPath).Msg("Will ignore selfPath")
+
+	c.ignorePathList = append(c.ignorePathList, gocleanAbsPath, selfPath)
+
+	// 启动异步预览处理 goroutine
+	go c.processPreviews()
+
+	return c
+}
+
+// processPreviews 处理异步预览生成
+func (c *Cleaner) processPreviews() {
+	dbInstance, err := db.GetDB()
+	if err != nil {
+		c.logger.Error().Err(err).Msg("Failed to initialize database for preview processing")
+		return
+	}
+
+	pviewer := previewer.NewFilePreviewer(c.PreviewFolder)
+
+	for task := range c.previewChan {
+
+		if task.Preview != "" && utils.PathExists(path.Join(config.GocleanPath, config.PreviewFolderName, task.Preview)) {
+			continue
+		}
+
+		// 生成预览
+		preview, err := pviewer.GeneratePreview(task.Path)
+		if err != nil {
+			c.logger.Warn().Err(err).Str("path", task.Path).Msg("Failed to generate preview")
+			continue
+		}
+
+		// 根据 ID 查找并更新 PreviewPath 字段
+		var fileInfo models.FileInfo
+		err = dbInstance.DB().One("ID", task.ID, &fileInfo)
+		if err != nil {
+			c.logger.Error().Err(err).Str("id", task.ID).Msg("Failed to find file info by ID")
+			continue
+		}
+
+		fileInfo.Preview = preview
+		err = dbInstance.DB().UpdateField(&fileInfo, "PreviewPath", preview)
+		if err != nil {
+			c.logger.Error().Err(err).Str("path", task.Path).Msg("Failed to update preview path")
+		} else {
+			c.logger.Debug().Str("path", task.Path).Str("preview", preview).Msg("Preview generated and saved")
+		}
 	}
 }
 
@@ -107,42 +181,47 @@ func (c *Cleaner) GetScanProgress() ScanProgress {
 }
 
 func (c *Cleaner) Scan() error {
-	// Check if scan is already running
+	// 检查扫描是否开始，一次只能运行一个扫描程序
 	if c.IsScanning() {
 		c.logger.Warn().Msg("Scan already in progress")
 		return fmt.Errorf("scan already in progress")
 	}
 
-	// Get absolute path of gocleanPath to ignore
-	gocleanAbsPath, err := filepath.Abs(config.GocleanPath)
-	if err != nil {
-		c.logger.Warn().Err(err).Msg("Failed to get absolute path of gocleanPath")
-		gocleanAbsPath = config.GocleanPath // Fallback to relative path
-	}
-
-	c.logger.Info().Str("ignored_path", gocleanAbsPath).Msg("Will ignore gocleanPath directory")
-
-	// First pass: count total files (excluding gocleanPath)
+	// 先遍历目录计算文件总数，经过测试该部分不会导致卡顿，稍微降低扫描速度速度
 	totalFiles := int64(0)
-	err = filepath.WalkDir(c.RootDir, func(path string, d fs.DirEntry, err error) error {
+	err := filepath.WalkDir(c.RootDir, func(path string, d fs.DirEntry, err error) error {
+		time.Sleep(1 * time.Millisecond)
 		if err != nil {
+			c.logger.Error().Err(err).Str("path", path).Msg("Error during count walk")
+			return nil // Log but continue
+		}
+		c.logger.Debug().Str("path", path).Bool("is_dir", d.IsDir()).Msg("Visiting path")
+		absPath, err := filepath.Abs(path)
+		if err != nil {
+			c.logger.Warn().Err(err).Str("path", path).Msg("Failed to get absolute path")
 			return nil
 		}
-
-		// Skip gocleanPath directory
-		absPath, err := filepath.Abs(path)
-		if err == nil && strings.HasPrefix(absPath, gocleanAbsPath) {
-			if d.IsDir() {
-				return filepath.SkipDir
+		for _, ignorePath := range c.ignorePathList {
+			if strings.HasPrefix(absPath, ignorePath) {
+				if d.IsDir() {
+					c.logger.Debug().Str("path", path).Msg("Skipping gocleanPath directory")
+					return filepath.SkipDir
+				}
+				return nil
 			}
-			return nil
 		}
 
 		if !d.IsDir() {
 			totalFiles++
+			c.logger.Debug().Str("path", path).Msg("Counting file")
 		}
 		return nil
 	})
+	if err != nil {
+		c.logger.Error().Err(err).Msg("Failed to count files")
+		return fmt.Errorf("failed to count files: %v", err)
+	}
+	c.logger.Info().Int64("total_files", totalFiles).Msg("Total files to process")
 
 	if err != nil {
 		c.logger.Error().Err(err).Msg("Failed to count files")
@@ -161,7 +240,7 @@ func (c *Cleaner) Scan() error {
 	}
 	c.logger.Debug().Msg("Database initialized")
 
-	// Load all existing files into a map for quick lookup
+	// 读取所有的文件出来方便待会查询
 	var existingFiles []models.FileInfo
 	err = dbInstance.DB().All(&existingFiles)
 	if err != nil && err != storm.ErrNotFound {
@@ -171,10 +250,16 @@ func (c *Cleaner) Scan() error {
 	c.logger.Info().Int("existing_files", len(existingFiles)).Msg("Loaded existing files from database")
 
 	// Create a map with path as key for quick lookups
-	existingFilesMap := make(map[string]models.FileInfo)
+	existingFileSummaryMap := make(map[string]models.FileSummary)
 	for _, file := range existingFiles {
-		existingFilesMap[file.Path] = file
+		existingFileSummaryMap[file.Path] = models.FileSummary{
+			ID:   file.ID,
+			Path: file.Path,
+			Hash: file.Hash,
+		}
 	}
+	// 释放以帮助回收内存，降低内存占用
+	existingFiles = nil
 
 	// Track which files we've seen during this scan
 	seenPaths := make(map[string]bool)
@@ -182,19 +267,27 @@ func (c *Cleaner) Scan() error {
 	pviewer := previewer.NewFilePreviewer(c.PreviewFolder)
 	processed := int64(0)
 
+	var fileInfos []models.FileInfo
 	err = filepath.WalkDir(c.RootDir, func(path string, d fs.DirEntry, err error) error {
+		time.Sleep(1 * time.Millisecond)
 		if err != nil {
 			c.logger.Error().Err(err).Str("path", path).Msg("Error during directory walk")
 			return nil
 		}
 
-		// Skip gocleanPath directory
 		absPath, err := filepath.Abs(path)
-		if err == nil && strings.HasPrefix(absPath, gocleanAbsPath) {
-			if d.IsDir() {
-				return filepath.SkipDir
-			}
+		if err != nil {
+			c.logger.Warn().Err(err).Str("path", path).Msg("Failed to get absolute path")
 			return nil
+		}
+		for _, ignorePath := range c.ignorePathList {
+			if strings.HasPrefix(absPath, ignorePath) {
+				if d.IsDir() {
+					c.logger.Debug().Str("path", path).Msg("Skipping gocleanPath directory")
+					return filepath.SkipDir
+				}
+				return nil
+			}
 		}
 
 		if d.IsDir() {
@@ -211,7 +304,7 @@ func (c *Cleaner) Scan() error {
 			return nil // Continue walking
 		}
 
-		// Calculate hash
+		// 优化使用分块读取和快速hash
 		hash, err := utils.CalculateFileHash(path)
 		if err != nil {
 			c.logger.Warn().Err(err).Str("path", path).Msg("Failed to calculate file hash")
@@ -220,7 +313,7 @@ func (c *Cleaner) Scan() error {
 
 		// Check if file exists in database and hash is the same
 		var fileInfo models.FileInfo
-		existingFile, exists := existingFilesMap[path]
+		existingFile, exists := existingFileSummaryMap[path]
 		if exists {
 			if hash == "" {
 				fileInfo = c.createFileInfo(info, path, hash, pviewer)
@@ -238,14 +331,20 @@ func (c *Cleaner) Scan() error {
 			fileInfo.ID = uuid.New().String()
 		}
 
-		err = dbInstance.DB().Save(&fileInfo)
-		if err != nil {
-			c.logger.Error().Err(err).Str("path", path).Msg("Failed to save file info")
-		} else {
-			c.logger.Info().Str("path", path).Str("id", fileInfo.ID).Msg("Saved new file info")
+		// 攒到一百个就更新，优化io
+		fileInfos = append(fileInfos, fileInfo)
+		if len(fileInfos) >= 100 {
+			err = dbInstance.DB().Save(fileInfos)
+			if err != nil {
+				c.logger.Error().Err(err).Msg("Failed to save batch file infos")
+			}
+			fileInfos = nil
 		}
 
 	updateProgress:
+
+		// 异步更新preview
+		c.previewChan <- fileInfo
 
 		processed++
 		c.updateScanProgress(path, processed)
@@ -253,20 +352,29 @@ func (c *Cleaner) Scan() error {
 		return nil
 	})
 
+	if len(fileInfos) > 0 {
+		err = dbInstance.DB().Save(fileInfos)
+		if err != nil {
+			c.logger.Error().Err(err).Msg("Failed to save remaining file infos")
+		}
+	}
+
 	if err != nil {
 		c.logger.Error().Err(err).Msg("Error during scan")
 		return err
 	}
 
-	// Remove files that no longer exist on disk
-	for path, fileInfo := range existingFilesMap {
-		if !seenPaths[path] {
-			err = dbInstance.DB().DeleteStruct(&fileInfo)
-			if err != nil {
-				c.logger.Error().Err(err).Str("path", path).Msg("Failed to delete file info")
-			} else {
-				c.logger.Info().Str("path", path).Str("id", fileInfo.ID).Msg("Deleted file info")
-			}
+	// 根据id一次性移除所有不存在的文件
+	var toDelete []string
+	for epath, fileInfo := range existingFileSummaryMap {
+		if !seenPaths[epath] {
+			toDelete = append(toDelete, fileInfo.ID)
+		}
+	}
+	for _, fileId := range toDelete {
+		err = dbInstance.DB().DeleteStruct(&models.FileInfo{ID: fileId})
+		if err != nil {
+			c.logger.Error().Err(err).Str("fileId", fileId).Msg("Failed to delete file info")
 		}
 	}
 
@@ -291,28 +399,34 @@ func (c *Cleaner) Stat() error {
 		return fmt.Errorf("failed to initialize database: %v", err)
 	}
 
-	var allFiles []models.FileInfo
-	err = dbInstance.DB().Select(q.Eq("IsDelete", false)).Find(&allFiles)
-	if err != nil && err != storm.ErrNotFound {
-		c.logger.Error().Err(err).Msg("Failed to query files")
-		return fmt.Errorf("failed to query files: %v", err)
-	}
-	c.logger.Debug().Int("file_count", len(allFiles)).Msg("Retrieved files for stats")
+	// 使用流式查询代替一次性加载所有文件
+	typeStats := make(map[string]struct {
+		count int
+		size  int64
+	})
+	totalFiles := 0
+	totalSize := int64(0)
 
-	// Initialize fileStats as an empty slice rather than nil
-	fileStats := make([]models.FileTypePieData, 0)
+	// 分页查询，减少内存占用
+	const batchSize = 1000
+	var offset int
+	for {
+		var batchFiles []models.FileInfo
+		err = dbInstance.DB().
+			Select(q.Eq("IsDelete", false)).
+			Limit(batchSize).
+			Skip(offset).
+			Find(&batchFiles)
+		if err != nil && err != storm.ErrNotFound {
+			c.logger.Error().Err(err).Msg("Failed to query files batch")
+			return fmt.Errorf("failed to query files batch: %v", err)
+		}
+		if len(batchFiles) == 0 {
+			break // 没有更多数据
+		}
 
-	// Only process statistics if there are files
-	if len(allFiles) > 0 {
-		// Aggregate statistics by file type
-		typeStats := make(map[string]struct {
-			count int
-			size  int64
-		})
-		totalFiles := 0
-		totalSize := int64(0)
-
-		for _, file := range allFiles {
+		// 处理当前批次
+		for _, file := range batchFiles {
 			typeStats[file.Type] = struct {
 				count int
 				size  int64
@@ -324,13 +438,20 @@ func (c *Cleaner) Stat() error {
 			totalSize += file.Size
 		}
 
-		// Convert to FileTypePieData slice
+		offset += batchSize
+		c.logger.Debug().Int("processed_files", offset).Msg("Processed batch for stats")
+	}
+	c.logger.Debug().Int("total_files", totalFiles).Msg("Retrieved files for stats")
+
+	// 初始化 fileStats
+	fileStats := make([]models.FileTypePieData, 0, len(typeStats))
+
+	// 只有在有文件时才处理统计
+	if totalFiles > 0 {
+		// 转换为 FileTypePieData
 		for ext, stats := range typeStats {
-			percentage := 0.0
-			if totalFiles > 0 {
-				percentage = (float64(stats.count) / float64(totalFiles)) * 100
-				percentage = math.Round(percentage*10) / 10 // Round to 1 decimal place
-			}
+			percentage := (float64(stats.count) / float64(totalFiles)) * 100
+			percentage = math.Round(percentage*10) / 10 // 保留 1 位小数
 			fileStats = append(fileStats, models.FileTypePieData{
 				Extension:   ext,
 				Files:       stats.count,
@@ -339,19 +460,20 @@ func (c *Cleaner) Stat() error {
 			})
 		}
 
-		// Sort by number of files (descending)
+		// 按文件数量降序排序
 		sort.Slice(fileStats, func(i, j int) bool {
 			return fileStats[i].Files > fileStats[j].Files
 		})
 	}
 
+	// 创建统计结果
 	result := models.FileDistribution{
-		Files:           len(allFiles),
-		SizeInBytes:     utils.CalculateTotalSize(allFiles), // You might want to extract this to a function
+		Files:           totalFiles,
+		SizeInBytes:     totalSize,
 		FileTypePieData: fileStats,
 	}
 
-	// Create or update SystemInfo
+	// 更新 SystemInfo
 	systemInfo := models.SystemInfo{
 		ID:           config.SystemInfoId,
 		LastScanTime: time.Now(),
@@ -361,8 +483,9 @@ func (c *Cleaner) Stat() error {
 	err = dbInstance.DB().Save(&systemInfo)
 	if err != nil {
 		c.logger.Error().Err(err).Msg("Failed to save system info")
+		return fmt.Errorf("failed to save system info: %v", err)
 	}
-	c.logger.Info().Msg("Saved system info with file statistics")
+
 	c.logger.Info().
 		Int("total_files", result.Files).
 		Int64("total_size", result.SizeInBytes).
@@ -802,25 +925,44 @@ func (c *Cleaner) MarkFilesForDeletion(ids []string) error {
 		return fmt.Errorf("failed to initialize database: %v", err)
 	}
 
-	for _, id := range ids {
-		// Fetch the file record
-		var fileInfo models.FileInfo
-		err := dbInstance.DB().One("ID", id, &fileInfo)
-		if err != nil {
-			c.logger.Error().Err(err).Str("id", id).Msg("Failed to find file")
+	// 批量查询文件
+	const batchSize = 500
+	var affectedFiles []models.FileInfo
+	for i := 0; i < len(ids); i += batchSize {
+		end := i + batchSize
+		if end > len(ids) {
+			end = len(ids)
+		}
+		batchIds := ids[i:end]
+
+		var batchFiles []models.FileInfo
+		err = dbInstance.DB().Select(q.In("ID", batchIds)).Find(&batchFiles)
+		if err != nil && err != storm.ErrNotFound {
+			c.logger.Error().Err(err).Msg("Failed to query batch files")
 			continue
 		}
+		affectedFiles = append(affectedFiles, batchFiles...)
+	}
 
-		// Mark as deleted
-		fileInfo.IsDelete = true
-
-		// Update the record
-		err = dbInstance.DB().Update(&fileInfo)
+	// 批量更新 IsDelete 字段
+	for i, _ := range affectedFiles {
+		affectedFiles[i].IsDelete = true
+	}
+	if len(affectedFiles) > 0 {
+		err = dbInstance.DB().Save(affectedFiles)
 		if err != nil {
-			c.logger.Error().Err(err).Str("id", id).Str("path", fileInfo.Path).Msg("Failed to mark file as deleted")
+			c.logger.Error().Err(err).Msg("Failed to mark files as deleted")
 		} else {
-			c.logger.Info().Str("id", id).Str("path", fileInfo.Path).Msg("Marked file for deletion")
+			for _, file := range affectedFiles {
+				c.logger.Info().Str("id", file.ID).Str("path", file.Path).Msg("Marked file for deletion")
+			}
 		}
+	}
+
+	// 更新统计信息
+	err = c.updateStatsAfterDeletion(affectedFiles)
+	if err != nil {
+		c.logger.Error().Err(err).Msg("Failed to update stats after marking files for deletion")
 	}
 
 	c.logger.Info().Msg("Completed marking files for deletion")
@@ -836,22 +978,39 @@ func (c *Cleaner) RestoreFiles(ids []string) error {
 		return fmt.Errorf("failed to initialize database: %v", err)
 	}
 
-	for _, id := range ids {
-		// 查找文件记录
-		var fileInfo models.FileInfo
-		err := dbInstance.DB().One("ID", id, &fileInfo)
-		if err != nil {
-			c.logger.Error().Err(err).Str("id", id).Msg("Failed to find file")
+	// 批量查询文件
+	const batchSize = 500
+	var affectedFiles []models.FileInfo
+	for i := 0; i < len(ids); i += batchSize {
+		end := i + batchSize
+		if end > len(ids) {
+			end = len(ids)
+		}
+		batchIds := ids[i:end]
+
+		var batchFiles []models.FileInfo
+		err = dbInstance.DB().Select(q.In("ID", batchIds)).Find(&batchFiles)
+		if err != nil && err != storm.ErrNotFound {
+			c.logger.Error().Err(err).Msg("Failed to query batch files")
 			continue
 		}
+		affectedFiles = append(affectedFiles, batchFiles...)
+	}
 
-		// 更新记录
-		err = dbInstance.DB().UpdateField(&fileInfo, "IsDelete", false)
+	// 批量更新 IsDelete 字段
+	for _, file := range affectedFiles {
+		err = dbInstance.DB().UpdateField(&file, "IsDelete", false)
 		if err != nil {
-			c.logger.Error().Err(err).Str("id", id).Str("path", fileInfo.Path).Msg("Failed to restore file")
+			c.logger.Error().Err(err).Str("id", file.ID).Str("path", file.Path).Msg("Failed to restore file")
 		} else {
-			c.logger.Info().Str("id", id).Str("path", fileInfo.Path).Msg("File restored")
+			c.logger.Info().Str("id", file.ID).Str("path", file.Path).Msg("File restored")
 		}
+	}
+
+	// 更新统计信息
+	err = c.updateStatsAfterRestore(affectedFiles)
+	if err != nil {
+		c.logger.Error().Err(err).Msg("Failed to update stats after restoring files")
 	}
 
 	c.logger.Info().Msg("Completed restoring files")
@@ -927,7 +1086,7 @@ func (c *Cleaner) GeneratePreviewByID(fileID string) (image.Image, error) {
 	}
 
 	// Generate preview using ClearPreview
-	img, err := imageReader.ClearPreview(fileInfo.Path)
+	img, err := previewer.ClearPreview(fileInfo.Path)
 	if err != nil {
 		c.logger.Error().Err(err).Str("path", fileInfo.Path).Msg("Failed to generate preview")
 		return nil, fmt.Errorf("failed to generate preview: %v", err)
@@ -951,21 +1110,6 @@ func (c *Cleaner) createFileInfo(fileInfo fs.FileInfo, path string, hash string,
 		log.Logger.Debug().Str("path", path).Msg("Generated image icon")
 	}
 
-	// Generate preview
-	preview, err := previewer.GeneratePreview(path)
-	if err != nil {
-		log.Logger.Error().
-			Str("module", "preview_generator").
-			Str("file_path", path).
-			Err(err).
-			Msg("failed to generate preview")
-	} else {
-		log.Logger.Debug().
-			Str("path", path).
-			Str("preview", preview).
-			Msg("Generated file preview")
-	}
-
 	// Create or update FileInfo model
 	return models.FileInfo{
 		Name:     fileInfo.Name(),
@@ -975,7 +1119,156 @@ func (c *Cleaner) createFileInfo(fileInfo fs.FileInfo, path string, hash string,
 		Type:     fileType,
 		Hash:     hash,
 		Icon:     icon,
-		Preview:  preview,
+		Preview:  "",
 		IsDelete: false,
 	}
+}
+
+// updateStatsAfterDeletion 增量更新统计信息（标记删除）
+func (c *Cleaner) updateStatsAfterDeletion(files []models.FileInfo) error {
+	dbInstance, err := db.GetDB()
+	if err != nil {
+		return fmt.Errorf("failed to initialize database: %v", err)
+	}
+
+	// 读取现有 SystemInfo
+	var systemInfo models.SystemInfo
+	err = dbInstance.DB().One("ID", config.SystemInfoId, &systemInfo)
+	if err != nil && err != storm.ErrNotFound {
+		return fmt.Errorf("failed to load system info: %v", err)
+	}
+
+	// 如果没有文件，直接返回
+	if len(files) == 0 {
+		return nil
+	}
+
+	// 更新统计数据
+	stats := systemInfo.FileStat
+	stats.Files -= len(files)
+	stats.SizeInBytes -= calculateTotalSize(files)
+
+	// 更新 FileTypePieData
+	typeChanges := make(map[string]struct {
+		count int
+		size  int64
+	})
+	for _, file := range files {
+		typeChanges[file.Type] = struct {
+			count int
+			size  int64
+		}{
+			count: typeChanges[file.Type].count + 1,
+			size:  typeChanges[file.Type].size + file.Size,
+		}
+	}
+
+	newPieData := make([]models.FileTypePieData, 0, len(stats.FileTypePieData))
+	for _, pie := range stats.FileTypePieData {
+		if change, exists := typeChanges[pie.Extension]; exists {
+			pie.Files -= change.count
+			pie.SizeInBytes -= change.size
+		}
+		if pie.Files > 0 {
+			pie.Percentage = (float64(pie.Files) / float64(stats.Files)) * 100
+			pie.Percentage = math.Round(pie.Percentage*10) / 10
+			newPieData = append(newPieData, pie)
+		}
+	}
+	stats.FileTypePieData = newPieData
+
+	// 保存更新后的 SystemInfo
+	systemInfo.FileStat = stats
+	systemInfo.LastScanTime = time.Now()
+	err = dbInstance.DB().Save(&systemInfo)
+	if err != nil {
+		return fmt.Errorf("failed to save system info: %v", err)
+	}
+
+	return nil
+}
+
+// updateStatsAfterRestore 增量更新统计信息（恢复文件）
+func (c *Cleaner) updateStatsAfterRestore(files []models.FileInfo) error {
+	dbInstance, err := db.GetDB()
+	if err != nil {
+		return fmt.Errorf("failed to initialize database: %v", err)
+	}
+
+	// 读取现有 SystemInfo
+	var systemInfo models.SystemInfo
+	err = dbInstance.DB().One("ID", config.SystemInfoId, &systemInfo)
+	if err != nil && err != storm.ErrNotFound {
+		return fmt.Errorf("failed to load system info: %v", err)
+	}
+
+	// 如果没有文件，直接返回
+	if len(files) == 0 {
+		return nil
+	}
+
+	// 更新统计数据
+	stats := systemInfo.FileStat
+	stats.Files += len(files)
+	stats.SizeInBytes += calculateTotalSize(files)
+
+	// 更新 FileTypePieData
+	typeChanges := make(map[string]struct {
+		count int
+		size  int64
+	})
+	for _, file := range files {
+		typeChanges[file.Type] = struct {
+			count int
+			size  int64
+		}{
+			count: typeChanges[file.Type].count + 1,
+			size:  typeChanges[file.Type].size + file.Size,
+		}
+	}
+
+	newPieData := stats.FileTypePieData
+	for ext, change := range typeChanges {
+		found := false
+		for i, pie := range newPieData {
+			if pie.Extension == ext {
+				newPieData[i].Files += change.count
+				newPieData[i].SizeInBytes += change.size
+				newPieData[i].Percentage = (float64(newPieData[i].Files) / float64(stats.Files)) * 100
+				newPieData[i].Percentage = math.Round(newPieData[i].Percentage*10) / 10
+				found = true
+				break
+			}
+		}
+		if !found {
+			percentage := (float64(change.count) / float64(stats.Files)) * 100
+			percentage = math.Round(percentage*10) / 10
+			newPieData = append(newPieData, models.FileTypePieData{
+				Extension:   ext,
+				Files:       change.count,
+				Percentage:  percentage,
+				SizeInBytes: change.size,
+			})
+		}
+	}
+	stats.FileTypePieData = newPieData
+
+	// 保存更新后的 SystemInfo
+	systemInfo.FileStat = stats
+	systemInfo.LastScanTime = time.Now()
+	err = dbInstance.DB().Save(&systemInfo)
+	if err != nil {
+		return fmt.Errorf("failed to save system info: %v", err)
+	}
+
+	return nil
+}
+
+// calculateTotalSize 计算文件总大小
+func calculateTotalSize(files []models.FileInfo) int64 {
+	var totalSize int64
+	for _, file := range files {
+		totalSize += file.Size
+	}
+	return totalSize
 }

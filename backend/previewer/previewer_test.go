@@ -2,7 +2,6 @@ package previewer
 
 import (
 	"fmt"
-	"goclean/utils"
 	"testing"
 )
 
@@ -10,26 +9,15 @@ import (
 func TestFilePreviewer(t *testing.T) {
 	//previewer := NewFilePreviewer("./preview")
 
-	filePath := "/Users/lzh/workspace/goclean/backend/previewer/1、工商、人力、会计(合照)-8x46-.jpg"
+	filePath := "/Users/lzh/workspace/goclean/backend/previewer/柏杨白话版资治通鉴 (柏杨) (Z-Library).epub"
 
-	fmt.Println(utils.PathToUUID(filePath).String())
+	reader := NewEPubReader()
+	content, err := reader.ReadFirstNLines(filePath, 10)
+	if err != nil {
+		fmt.Printf("Error: %v\n", err)
+		return
+	}
 
-	//img, err := image.OpenImage(filePath)
-	//if err != nil {
-	//	fmt.Println(err.Error())
-	//}
-	//
-	//previewer.saveImage2(filePath, img)
-	//// 验证文件是否存在
-	//if _, err := os.Stat(filePath); os.IsNotExist(err) {
-	//	t.Fatalf("文件不存在: %s", filePath)
-	//}
-	//
-	//// 生成预览
-	//id, err := previewer.GeneratePreview(filePath)
-	//if err != nil {
-	//	t.Fatalf("生成预览失败: %v", err)
-	//}
-	//
-	//fmt.Println("id", id)
+	fmt.Println("First 10 lines:")
+	fmt.Println(content)
 }
