@@ -3,11 +3,29 @@ import {Card, CardContent, CardHeader, CardTitle} from "@/components/ui/card";
 import {Copy, FileSearch, FileImage, HardDrive, Trash} from "lucide-react";
 import {useNavigate} from "react-router-dom";
 import useScanStateStore from "../../stores/scanStore";
-import {useEffect} from "react";
+import {useEffect, useState} from "react";
 
 const ActionsCard: React.FC = () => {
     const navigate = useNavigate();
     const {isScanning, progress, setScanning, setProgress, reset} = useScanStateStore();
+    const [estimatedTime, setEstimatedTime] = useState<number>(0);
+
+    // Format estimated time into days, hours, or minutes
+    const formatEstimatedTime = (seconds: number): string => {
+        if (seconds <= 0) return "";
+
+        const days = Math.floor(seconds / (24 * 3600));
+        const hours = Math.floor((seconds % (24 * 3600)) / 3600);
+        const minutes = Math.floor((seconds % 3600) / 60);
+
+        if (days > 0) {
+            return `${days}d ${hours}h`;
+        } else if (hours > 0) {
+            return `${hours}h ${minutes}m`;
+        } else {
+            return `${minutes}m`;
+        }
+    };
 
     const startScan = async () => {
         try {
@@ -30,6 +48,36 @@ const ActionsCard: React.FC = () => {
         }
     };
 
+    // Check scan status on component mount
+    useEffect(() => {
+        const checkInitialScanStatus = async () => {
+            try {
+                const response = await fetch("/api/scan-status");
+                const data = await response.json();
+                const scanData = data.data[0];
+                const {scanning, processed, totalFiles, estimatedTime: timeLeft} = scanData;
+
+                if (scanning) {
+                    setScanning(true);
+                    if (totalFiles > 0) {
+                        const progressPercent = Math.min((processed / totalFiles) * 100, 100);
+                        setProgress(progressPercent);
+                        setEstimatedTime(timeLeft);
+                    }
+                } else {
+                    reset();
+                    setEstimatedTime(0);
+                }
+            } catch (error) {
+                console.error("Failed to get initial scan status:", error);
+                reset();
+                setEstimatedTime(0);
+            }
+        };
+
+        checkInitialScanStatus();
+    }, [setScanning, setProgress, reset]);
+
     // Poll scan status while scanning
     useEffect(() => {
         let interval: NodeJS.Timeout;
@@ -39,19 +87,22 @@ const ActionsCard: React.FC = () => {
                     const response = await fetch("/api/scan-status");
                     const data = await response.json();
                     const scanData = data.data[0];
-                    const {scanning, processed, totalFiles} = scanData;
+                    const {scanning, processed, totalFiles, estimatedTime: timeLeft} = scanData;
 
                     if (totalFiles > 0) {
                         const progressPercent = Math.min((processed / totalFiles) * 100, 100);
                         setProgress(progressPercent);
+                        setEstimatedTime(timeLeft);
                     }
 
                     if (!scanning) {
                         reset();
+                        setEstimatedTime(0);
                     }
                 } catch (error) {
                     console.error("Failed to get scan status:", error);
                     reset();
+                    setEstimatedTime(0);
                 }
             }, 1000); // Poll every second
         }
@@ -66,18 +117,25 @@ const ActionsCard: React.FC = () => {
             </CardHeader>
             <CardContent className="flex flex-col gap-4">
                 <Button
-                    className="w-full flex items-center justify-start gap-2 h-12 relative overflow-hidden transition-colors"
+                    className="w-full flex items-center justify-between gap-2 h-12 relative overflow-hidden transition-colors"
                     variant="outline"
                     onClick={startScan}
                     disabled={isScanning}
                 >
-                    <FileSearch className="h-5 w-5"/>
-                    <span>{isScanning ? "Scanning..." : "Scan"}</span>
+                    <div className="flex items-center gap-2">
+                        <FileSearch className="h-5 w-5"/>
+                        <span>{isScanning ? "Scanning..." : "Scan"}</span>
+                    </div>
                     {isScanning && (
-                        <div
-                            className="absolute inset-0 bg-gray-400 opacity-50 transition-all duration-300"
-                            style={{clipPath: `inset(0 ${100 - progress}% 0 0)`}}
-                        />
+                        <>
+                            <div
+                                className="absolute inset-0 bg-gray-400 opacity-50 transition-all duration-300"
+                                style={{clipPath: `inset(0 ${100 - progress}% 0 0)`}}
+                            />
+                            <span className="relative text-sm font-medium text-gray-700 z-10">
+                                {formatEstimatedTime(estimatedTime)}
+                            </span>
+                        </>
                     )}
                 </Button>
                 <Button

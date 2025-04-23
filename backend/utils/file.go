@@ -10,7 +10,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -255,7 +254,7 @@ func CalculateFileHash(filePath string) (string, error) {
 	defer file.Close()
 
 	hash := xxhash.New()
-	const bufferSize = 512 * 1024 // 512KB buffer
+	const bufferSize = 3 * 1024 * 1024 // 512KB buffer
 	buffer := make([]byte, bufferSize)
 
 	for {
@@ -267,7 +266,6 @@ func CalculateFileHash(filePath string) (string, error) {
 			break
 		}
 		hash.Write(buffer[:n])
-		time.Sleep(1 * time.Millisecond) // Reduce I/O pressure
 	}
 
 	return fmt.Sprintf("%x", hash.Sum(nil)), nil
