@@ -5,9 +5,9 @@ import (
 	"embed"
 	"encoding/base64"
 	"fmt"
-	"github.com/asdine/storm/v3"
 	"github.com/gofiber/fiber/v3"
 	"goclean/cleaner"
+	"goclean/config"
 	"goclean/log"
 	"image/jpeg"
 	"io/fs"
@@ -20,6 +20,7 @@ import (
 type API struct {
 	app     *fiber.App
 	cleaner *cleaner.Cleaner
+	scanner *cleaner.Scanner
 	assets  embed.FS // 嵌入资源字段
 }
 
@@ -27,10 +28,10 @@ type API struct {
 func NewAPI(rootDir string, assets embed.FS) *API {
 	log.Info().Str("rootDir", rootDir).Msg("Creating new API instance")
 	app := fiber.New()
-	cleanerInstance := cleaner.NewCleaner(rootDir)
 	api := &API{
 		app:     app,
-		cleaner: cleanerInstance,
+		cleaner: cleaner.NewCleaner(),
+		scanner: cleaner.NewScanner(rootDir),
 		assets:  assets,
 	}
 
@@ -171,7 +172,7 @@ func (a *API) getFilePreview(c fiber.Ctx) error {
 	}
 
 	// 构建预览文件夹路径
-	previewPath := filepath.Join(a.cleaner.PreviewFolder, filename)
+	previewPath := filepath.Join(config.GocleanPath, config.PreviewFolderName, filename)
 	log.Debug().Str("path", previewPath).Msg("Attempting to read preview file")
 
 	// 读取文件内容
@@ -265,19 +266,19 @@ func (a *API) getClearPreviewByID(c fiber.Ctx) error {
 func (a *API) getScanStatus(c fiber.Ctx) error {
 	log.Debug().Msg("Getting scan status")
 
-	progress := a.cleaner.GetScanProgress()
+	progress := a.scanner.GetScanProgress()
 
 	log.Debug().
 		Int64("totalFiles", progress.Total).
 		Int64("processed", progress.Processed).
 		Str("currentFile", progress.CurrentFile).
-		Bool("isScanning", a.cleaner.IsScanning()).
+		Bool("isScanning", a.scanner.IsScanning()).
 		Msg("Retrieved scan status")
 
 	// Wrap the progress data in an array to match getFilesByType format
 	data := []interface{}{
 		fiber.Map{
-			"scanning":      a.cleaner.IsScanning(),
+			"scanning":      a.scanner.IsScanning(),
 			"totalFiles":    progress.Total,
 			"processed":     progress.Processed,
 			"currentFile":   progress.CurrentFile,
@@ -300,7 +301,7 @@ func (a *API) getStats(c fiber.Ctx) error {
 	if err != nil {
 		log.Error().Err(err).Msg("Failed to get file statistics")
 
-		if err == storm.ErrNotFound {
+		if err.Error() == "system info not found" {
 			return c.JSON(fiber.Map{
 				"data":  []interface{}{},
 				"error": "",
@@ -576,7 +577,7 @@ func (a *API) startScan(c fiber.Ctx) error {
 	log.Debug().Msg("Processing start scan request")
 
 	// 如果已经在扫描中，返回错误
-	if a.cleaner.IsScanning() {
+	if a.scanner.IsScanning() {
 		log.Warn().Msg("Attempted to start scan while one is already in progress")
 		return c.Status(fiber.StatusConflict).JSON(fiber.Map{
 			"error": "Scan already in progress",
@@ -586,7 +587,7 @@ func (a *API) startScan(c fiber.Ctx) error {
 	// 异步执行扫描操作
 	go func() {
 		log.Info().Msg("Starting asynchronous file scan")
-		err := a.cleaner.Scan()
+		err := a.scanner.Scan()
 		if err != nil {
 			log.Error().Err(err).Msg("Scan operation failed")
 			return

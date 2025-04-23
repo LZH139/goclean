@@ -4,7 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"github.com/google/uuid"
+	"goclean/log"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -325,4 +327,39 @@ func isASCII(data []byte) bool {
 		}
 	}
 	return true
+}
+
+func CountFiles(rootPath string, ignorePathList []string) (int64, error) {
+	totalFiles := int64(0)
+	err := filepath.WalkDir(rootPath, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			log.Logger.Error().Err(err).Str("path", path).Msg("Error during count walk")
+			return nil // Log but continue
+		}
+		log.Logger.Debug().Str("path", path).Bool("is_dir", d.IsDir()).Msg("Visiting path")
+		absPath, err := filepath.Abs(path)
+		if err != nil {
+			log.Logger.Warn().Err(err).Str("path", path).Msg("Failed to get absolute path")
+			return nil
+		}
+		for _, igp := range ignorePathList {
+			if strings.HasPrefix(absPath, igp) {
+				if d.IsDir() {
+					log.Logger.Debug().Str("path", path).Msg("Skipping gocleanPath directory")
+					return filepath.SkipDir
+				}
+				return nil
+			}
+		}
+
+		if !d.IsDir() {
+			totalFiles++
+			log.Logger.Debug().Str("path", path).Msg("Counting file")
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	return totalFiles, nil
 }

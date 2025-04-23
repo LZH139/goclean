@@ -6,6 +6,11 @@ const (
 	GocleanPath       = "./goc"
 )
 
+// Logger Settings
+const (
+	LoggerFileName = "log.log"
+)
+
 // DB Settings
 const (
 	DefaultDBFile = "db"
@@ -23,5 +28,5 @@ const (
 const (
 	PreviewSize  = 128 // 预览图片尺寸
 	JPEGQuality  = 75  // JPEG压缩质量
-	MaxTextLines = 50  // 最大读取行数
+	MaxTextLines = 100 // 最大读取行数
 )

@@ -19,8 +19,6 @@ const (
 )
 
 func main() {
-	log.InitDefault()
-
 	// 定义命令行参数
 	var (
 		scanPath string
