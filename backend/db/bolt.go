@@ -29,7 +29,6 @@ var (
 	bucketIndexType     = []byte("index_type")
 	bucketIndexHash     = []byte("index_hash")
 	bucketIndexSize     = []byte("index_size")
-	bucketIndexPreview  = []byte("index_preview")
 )
 
 // Query 模拟 Storm 的查询条件
@@ -42,7 +41,6 @@ type Query struct {
 	IDs      []string
 	Limit    int
 	Skip     int
-	Preview  *string
 }
 
 // NewBoltDB 初始化 bbolt 数据库
@@ -67,7 +65,6 @@ func NewBoltDB(dbPath string) (*BoltDB, error) {
 			bucketIndexType,
 			bucketIndexHash,
 			bucketIndexSize,
-			bucketIndexPreview,
 		} {
 			if _, err := tx.CreateBucketIfNotExists(bucket); err != nil {
 				return fmt.Errorf("failed to create bucket %s: %v", string(bucket), err)
@@ -155,7 +152,6 @@ func (b *BoltDB) SaveFileInfos(fileInfos []*models.FileInfo) error {
 		typeBucket := tx.Bucket(bucketIndexType)
 		hashBucket := tx.Bucket(bucketIndexHash)
 		sizeBucket := tx.Bucket(bucketIndexSize)
-		previewBucket := tx.Bucket(bucketIndexPreview)
 
 		for _, fi := range fileInfos {
 			// 保存 FileInfo
@@ -222,19 +218,6 @@ func (b *BoltDB) SaveFileInfos(fileInfos []*models.FileInfo) error {
 			if data, err := json.Marshal(sizeIDs); err == nil {
 				sizeBucket.Put(sizeKey, data)
 			}
-
-			// 更新 Preview 索引
-			previewKey := []byte(fi.Preview)
-			var previewIDs []string
-			if data := previewBucket.Get(previewKey); data != nil {
-				if err := json.Unmarshal(data, &previewIDs); err != nil {
-					b.logger.Error().Err(err).Msg("Failed to unmarshal preview index")
-				}
-			}
-			previewIDs = append(previewIDs, fi.ID)
-			if data, err := json.Marshal(previewIDs); err == nil {
-				previewBucket.Put(previewKey, data)
-			}
 		}
 		return nil
 	})
@@ -254,7 +237,6 @@ func (b *BoltDB) DeleteFileInfos(ids []string) error {
 		typeBucket := tx.Bucket(bucketIndexType)
 		hashBucket := tx.Bucket(bucketIndexHash)
 		sizeBucket := tx.Bucket(bucketIndexSize)
-		previewBucket := tx.Bucket(bucketIndexPreview)
 
 		for _, id := range ids {
 			// 获取 FileInfo 以更新索引
@@ -338,22 +320,6 @@ func (b *BoltDB) DeleteFileInfos(ids []string) error {
 					}
 				}
 			}
-
-			// 更新 Preview 索引
-			previewKey := []byte(fi.Preview)
-			var previewIDs []string
-			if data := previewBucket.Get(previewKey); data != nil {
-				if err := json.Unmarshal(data, &previewIDs); err == nil {
-					previewIDs = removeID(previewIDs, id)
-					if len(previewIDs) > 0 {
-						if data, err := json.Marshal(previewIDs); err == nil {
-							previewBucket.Put(previewKey, data)
-						}
-					} else {
-						previewBucket.Delete(previewKey)
-					}
-				}
-			}
 		}
 		return nil
 	})
@@ -373,7 +339,6 @@ func (b *BoltDB) UpdateFileInfoField(id, field string, value interface{}) error 
 		typeBucket := tx.Bucket(bucketIndexType)
 		hashBucket := tx.Bucket(bucketIndexHash)
 		sizeBucket := tx.Bucket(bucketIndexSize)
-		previewBucket := tx.Bucket(bucketIndexPreview)
 
 		// 获取当前 FileInfo
 		var fi models.FileInfo
@@ -390,7 +355,6 @@ func (b *BoltDB) UpdateFileInfoField(id, field string, value interface{}) error 
 		oldType := fi.Type
 		oldHash := fi.Hash
 		oldSize := fi.Size
-		oldPreview := fi.Preview
 
 		// 更新字段
 		switch field {
@@ -419,7 +383,7 @@ func (b *BoltDB) UpdateFileInfoField(id, field string, value interface{}) error 
 				return fmt.Errorf("invalid value for Size")
 			}
 		case "Preview":
-			if v, ok := value.(string); ok {
+			if v, ok := value.(models.Preview); ok {
 				fi.Preview = v
 			} else {
 				return fmt.Errorf("invalid value for Preview")
@@ -557,35 +521,6 @@ func (b *BoltDB) UpdateFileInfoField(id, field string, value interface{}) error 
 			}
 		}
 
-		// 更新 Preview 索引
-		if field == "Preview" && oldPreview != fi.Preview {
-			var oldPreviewIDs, newPreviewIDs []string
-			if data := previewBucket.Get([]byte(oldPreview)); data != nil {
-				if err := json.Unmarshal(data, &oldPreviewIDs); err == nil {
-					oldPreviewIDs = removeID(oldPreviewIDs, id)
-					if len(oldPreviewIDs) > 0 {
-						if data, err := json.Marshal(oldPreviewIDs); err == nil {
-							previewBucket.Put([]byte(oldPreview), data)
-						}
-					} else {
-						previewBucket.Delete([]byte(oldPreview))
-					}
-				}
-			}
-			if data := previewBucket.Get([]byte(fi.Preview)); data != nil {
-				if err := json.Unmarshal(data, &newPreviewIDs); err == nil {
-					newPreviewIDs = append(newPreviewIDs, id)
-					if data, err := json.Marshal(newPreviewIDs); err == nil {
-						previewBucket.Put([]byte(fi.Preview), data)
-					}
-				}
-			} else {
-				if data, err := json.Marshal([]string{id}); err == nil {
-					previewBucket.Put([]byte(fi.Preview), data)
-				}
-			}
-		}
-
 		return nil
 	})
 	if err != nil {
@@ -605,7 +540,6 @@ func (b *BoltDB) FindFilesByQuery(query Query) ([]*models.FileInfo, error) {
 		typeBucket := tx.Bucket(bucketIndexType)
 		hashBucket := tx.Bucket(bucketIndexHash)
 		sizeBucket := tx.Bucket(bucketIndexSize)
-		previewBucket := tx.Bucket(bucketIndexPreview)
 
 		// 处理 ID 查询
 		if len(query.IDs) > 0 {
@@ -704,24 +638,6 @@ func (b *BoltDB) FindFilesByQuery(query Query) ([]*models.FileInfo, error) {
 					resultIDs = sizeIDs
 				} else {
 					resultIDs = intersectIDs(resultIDs, sizeIDs)
-				}
-			} else {
-				resultIDs = nil
-			}
-		}
-
-		// 处理 Preview 查询
-		if query.Preview != nil {
-			previewKey := []byte(*query.Preview)
-			if data := previewBucket.Get(previewKey); data != nil {
-				var ids []string
-				if err := json.Unmarshal(data, &ids); err != nil {
-					return err
-				}
-				if len(resultIDs) == 0 {
-					resultIDs = ids
-				} else {
-					resultIDs = intersectIDs(resultIDs, ids)
 				}
 			} else {
 				resultIDs = nil

@@ -254,7 +254,7 @@ func CalculateFileHash(filePath string) (string, error) {
 	defer file.Close()
 
 	hash := xxhash.New()
-	const bufferSize = 3 * 1024 * 1024 // 512KB buffer
+	const bufferSize = 3 * 1024 * 1024 // buffer
 	buffer := make([]byte, bufferSize)
 
 	for {

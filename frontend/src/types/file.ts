@@ -11,6 +11,9 @@ export interface FileInfo {
     type: string
     modifiedTime: string
     path: string
-    preview: string
+    preview: {
+        type: string
+        data: string
+    }
     sizeInBytes: number
 }

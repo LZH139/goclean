@@ -1,6 +1,6 @@
-import { FileInfo } from "@/types/file.ts";
-import { useState, useEffect, useRef, useMemo } from "react";
-import { AnimatePresence, motion } from "framer-motion";
+import {FileInfo} from "@/types/file.ts";
+import {useState, useEffect, useRef, useMemo} from "react";
+import {AnimatePresence, motion} from "framer-motion";
 
 interface LinkedListNode {
     file: FileInfo;
@@ -73,50 +73,33 @@ export function FilePreviewModal({
 
     const loadPreview = async (file: FileInfo): Promise<PreviewData> => {
         if (!file?.preview) {
-            return { content: null, clearContent: null, type: null, error: true };
+            return {content: null, clearContent: null, type: null, error: true};
         }
 
-        const cached = previewCache.get(file.preview);
+        // 使用文件ID作为缓存键，因为preview现在是一个对象
+        const cacheKey = file.id;
+        const cached = previewCache.get(cacheKey);
         if (cached) {
             return cached;
         }
 
         try {
-            const [previewResponse, clearResponse] = await Promise.all([
-                fetch(`/api/preview/${file.preview}`),
-                file.preview.endsWith(".jpg") ? fetch(`/api/clear-preview/${file.id}`) : null,
-            ]);
-
-            if (!previewResponse.ok) throw new Error("Failed to fetch preview");
-            const previewData = await previewResponse.json();
-
-            if (previewData.content === undefined) throw new Error("Invalid preview content");
-
             let content: string | null = null;
             let clearContent: string | null = null;
             let type: "image" | "text" | null = null;
             let width: number | undefined;
             let height: number | undefined;
 
-            if (file.preview.endsWith(".jpg")) {
-                const base64Prefix = `data:${previewData.contentType};base64,`;
-                content = previewData.content ? base64Prefix + previewData.content : null;
+            // 直接使用preview中的数据
+            if (file.preview.type.startsWith('image')) {
+                const base64Prefix = `data:${file.preview.type};base64,`;
+                content = file.preview.data ? base64Prefix + file.preview.data : null;
                 type = "image";
 
                 if (!content) throw new Error("Empty image content");
 
-                if (previewData.width && previewData.height) {
-                    width = previewData.width;
-                    height = previewData.height;
-                } else {
-                    const img = new Image();
-                    img.src = content;
-                    await new Promise((resolve) => {
-                        img.onload = resolve;
-                    });
-                    width = img.width;
-                    height = img.height;
-                }
+                // 对于图片，获取清晰版本
+                const clearResponse = await fetch(`/api/clear-preview/${file.id}`);
 
                 if (clearResponse && clearResponse.ok) {
                     const clearData = await clearResponse.json();
@@ -124,8 +107,24 @@ export function FilePreviewModal({
                 } else {
                     clearContent = content;
                 }
-            } else if (file.preview.endsWith(".txt")) {
-                content = previewData.content?.slice(0, 500) || '';
+
+                // 加载图像以获取尺寸
+                const img = new Image();
+                img.src = content;
+                await new Promise((resolve) => {
+                    img.onload = resolve;
+                });
+                width = img.width;
+                height = img.height;
+
+            } else if (file.preview.type === 'text') {
+                const binaryString = atob(file.preview.data);
+                const bytes = new Uint8Array(binaryString.length);
+                for (let i = 0; i < binaryString.length; i++) {
+                    bytes[i] = binaryString.charCodeAt(i);
+                }
+                // 使用 TextDecoder 解码为 UTF-8 字符串
+                content = new TextDecoder("utf-8").decode(bytes);
                 type = "text";
                 width = 1080;
                 height = 1080;
@@ -141,12 +140,12 @@ export function FilePreviewModal({
                 width,
                 height
             };
-            setPreviewCache((prev) => new Map(prev).set(file.preview, previewDataResult));
+            setPreviewCache((prev) => new Map(prev).set(cacheKey, previewDataResult));
             return previewDataResult;
         } catch (err) {
             console.error("Preview load failed:", err);
-            const errorData: PreviewData = { content: null, clearContent: null, type: null, error: true };
-            setPreviewCache((prev) => new Map(prev).set(file.preview, errorData));
+            const errorData: PreviewData = {content: null, clearContent: null, type: null, error: true};
+            setPreviewCache((prev) => new Map(prev).set(cacheKey, errorData));
             return errorData;
         }
     };
@@ -160,7 +159,7 @@ export function FilePreviewModal({
             ].filter(Boolean) as FileInfo[];
 
             filesToLoad.forEach((file) => {
-                if (!previewCache.has(file.preview)) {
+                if (!previewCache.has(file.id)) {
                     loadPreview(file);
                 }
             });
@@ -197,8 +196,8 @@ export function FilePreviewModal({
     };
 
     const currentPreview = useMemo(() => {
-        if (!currentNode) return { content: null, clearContent: null, type: null, error: false };
-        return previewCache.get(currentNode.file.preview) || { content: null, clearContent: null, type: null, error: false };
+        if (!currentNode) return {content: null, clearContent: null, type: null, error: false};
+        return previewCache.get(currentNode.file.id) || {content: null, clearContent: null, type: null, error: false};
     }, [currentNode, previewCache]);
 
     const modalStyle = useMemo(() => {
@@ -284,9 +283,9 @@ export function FilePreviewModal({
         <AnimatePresence>
             <motion.div
                 className="fixed inset-0 bg-black/80 flex items-center justify-center z-50"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
+                initial={{opacity: 0}}
+                animate={{opacity: 1}}
+                exit={{opacity: 0}}
                 onClick={handleModalClose}
             >
                 {files.filter((file) => file?.preview).length > 1 && (
@@ -298,7 +297,7 @@ export function FilePreviewModal({
                             onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'rgba(255, 255, 255, 0.3)'}
                         >
                             <svg className="w-6 h-6" fill="none" stroke="#000000" viewBox="0 0 24 24">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7"/>
                             </svg>
                         </button>
                         <button
@@ -308,7 +307,7 @@ export function FilePreviewModal({
                             onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'rgba(255, 255, 255, 0.3)'}
                         >
                             <svg className="w-6 h-6" fill="none" stroke="#000000" viewBox="0 0 24 24">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7"/>
                             </svg>
                         </button>
                     </>
@@ -326,7 +325,7 @@ export function FilePreviewModal({
                     <div style={imageContainerStyle}>
                         {currentPreview.type === "image" && currentPreview.content ? (
                             <motion.img
-                                key={currentNode.file.preview}
+                                key={currentNode.file.id}
                                 src={currentPreview.clearContent || currentPreview.content}
                                 style={{
                                     width: '100%',
@@ -335,9 +334,9 @@ export function FilePreviewModal({
                                     display: 'block',
                                 }}
                                 alt="预览"
-                                initial={{ opacity: 0 }}
-                                animate={{ opacity: 1 }}
-                                transition={{ duration: 0.2 }}
+                                initial={{opacity: 0}}
+                                animate={{opacity: 1}}
+                                transition={{duration: 0.2}}
                             />
                         ) : currentPreview.type === "text" ? (
                             <div className="p-6 w-full h-full overflow-auto bg-white">

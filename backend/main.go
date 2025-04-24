@@ -8,6 +8,7 @@ import (
 	"goclean/log"
 	"os"
 	"path/filepath"
+	"runtime"
 )
 
 //go:embed web/dist/**
@@ -19,6 +20,8 @@ const (
 )
 
 func main() {
+	runtime.GOMAXPROCS(runtime.NumCPU())
+
 	// 定义命令行参数
 	var (
 		scanPath string

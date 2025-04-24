@@ -9,11 +9,11 @@ type FileGroupResponse struct {
 
 // FileInfoResponse 对应前端的FileInfo接口
 type FileInfoResponse struct {
-	ID           string `json:"id"`
-	Name         string `json:"name"`
-	ModifiedTime string `json:"modifiedTime"`
-	Path         string `json:"path"`
-	Preview      string `json:"preview"`
-	Type         string `json:"type"`
-	SizeInBytes  int64  `json:"sizeInBytes"`
+	ID           string  `json:"id"`
+	Name         string  `json:"name"`
+	ModifiedTime string  `json:"modifiedTime"`
+	Path         string  `json:"path"`
+	Preview      Preview `json:"preview"`
+	Type         string  `json:"type"`
+	SizeInBytes  int64   `json:"sizeInBytes"`
 }

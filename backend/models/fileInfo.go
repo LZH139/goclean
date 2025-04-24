@@ -11,6 +11,11 @@ type FileSummary struct {
 	Hash string
 }
 
+type Preview struct {
+	Type string `json:"type"`
+	Data []byte `json:"data"`
+}
+
 type FileInfo struct {
 	ID      string `storm:"id"`
 	Name    string
@@ -18,7 +23,7 @@ type FileInfo struct {
 	ModTime time.Time `storm:"index"`
 	Size    int64     `storm:"index"`
 	Type    string
-	Preview string
+	Preview Preview
 
 	Hash string        `storm:"index"`
 	Icon images4.IconT `storm:"index"`

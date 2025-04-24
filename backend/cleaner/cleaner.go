@@ -14,7 +14,6 @@ import (
 	"math"
 	"os"
 	"path"
-	"path/filepath"
 	"sort"
 	"time"
 )
@@ -729,17 +728,6 @@ func (c *Cleaner) DeleteFilesFromSystem(ids []string) error {
 			continue
 		}
 		c.logger.Debug().Str("path", fileInfo.Path).Msg("Deleted file from filesystem")
-
-		// Delete any preview file if it exists
-		if fileInfo.Preview != "" {
-			previewPath := filepath.Join(c.previewFolder, filepath.Base(fileInfo.Preview))
-			err = os.Remove(previewPath)
-			if err != nil {
-				c.logger.Warn().Err(err).Str("preview_path", previewPath).Msg("Failed to delete preview file")
-			} else {
-				c.logger.Debug().Str("preview_path", previewPath).Msg("Deleted preview file")
-			}
-		}
 
 		// Delete from database
 		err = dbInstance.DeleteFileInfos([]string{id})
