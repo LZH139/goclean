@@ -562,6 +562,8 @@ func (s *Scanner) createFileInfo(fileInfo fs.FileInfo, path string, hash string,
 		preview = p
 	}
 
+	defer runtime.GC()
+
 	// Create or update FileInfo model
 	return models.FileInfo{
 		Name:     fileInfo.Name(),

@@ -1,20 +1,21 @@
-import { useState, useEffect, useRef } from "react";
-import { AnimatePresence } from "framer-motion";
-import { FileGroupCard } from "../../components/file/FileGroupCard.tsx";
-import { FileGroup } from "@/types/file.ts";
-import { Header } from "@/components/file/Header.tsx";
+import {useState, useEffect, useRef, useCallback} from "react";
+import {AnimatePresence} from "framer-motion";
+import {FileGroupCard} from "../../components/file/FileGroupCard.tsx";
+import {FileGroup} from "@/types/file.ts";
+import {Header} from "@/components/file/Header.tsx";
 
 export default function SameFilePage() {
-    const [fileGroups, setFileGroups] = useState<FileGroup[]>([]); // 存储所有文件组
-    const [filesToShow, setFilesToShow] = useState<FileGroup[]>([]); // 存储当前渲染的文件组
+    const [fileGroups, setFileGroups] = useState<FileGroup[]>([]);
+    const [filesToShow, setFilesToShow] = useState<FileGroup[]>([]);
     const [deletedGroups, setDeletedGroups] = useState<Set<number>>(new Set());
-    const [currentPage, setCurrentPage] = useState(1); // 当前页码
-    const [loading, setLoading] = useState(true); // 初始加载状态
-    const [loadingMore, setLoadingMore] = useState(false); // 加载更多时的状态
-    const [error, setError] = useState<string>(""); // 错误信息
-    const observerRef = useRef<HTMLDivElement>(null); // 用于 IntersectionObserver 的哨兵元素
+    const [currentPage, setCurrentPage] = useState(1);
+    const [loading, setLoading] = useState(true);
+    const [loadingMore, setLoadingMore] = useState(false);
+    const [error, setError] = useState<string>("");
+    const observerRef = useRef<HTMLDivElement>(null);
+    const isFetchingRef = useRef(false); // 用于防止重复触发
 
-    const PAGE_SIZE = 10; // 每页显示的文件组数量
+    const PAGE_SIZE = 10;
 
     // Fetch duplicate file groups from the backend
     useEffect(() => {
@@ -33,13 +34,12 @@ export default function SameFilePage() {
                     throw new Error("Failed to fetch duplicate files");
                 }
 
-                const { data, error } = await response.json();
+                const {data, error} = await response.json();
                 if (error) {
                     throw new Error(error);
                 }
 
                 setFileGroups(data || []);
-                // 初始显示第一页数据
                 setFilesToShow((data || []).slice(0, PAGE_SIZE));
                 setCurrentPage(1);
             } catch (err) {
@@ -53,20 +53,44 @@ export default function SameFilePage() {
         fetchDuplicates();
     }, []);
 
-    // 设置 IntersectionObserver 监听页面底部，提前触发加载
+    // 加载更多文件的函数，使用 useCallback 防止重复定义
+    const loadMoreFiles = useCallback(() => {
+        if (isFetchingRef.current || filesToShow.length >= fileGroups.length) {
+            return; // 防止重复加载或没有更多数据
+        }
+
+        isFetchingRef.current = true; // 标记为正在加载
+        setLoadingMore(true);
+
+        const nextPage = currentPage + 1;
+        const startIndex = currentPage * PAGE_SIZE;
+        const endIndex = nextPage * PAGE_SIZE;
+        const nextFiles = fileGroups.slice(startIndex, endIndex);
+
+        // 模拟异步加载（可以替换为实际的异步操作）
+        setTimeout(() => {
+            setFilesToShow((prev) => [...prev, ...nextFiles]);
+            setCurrentPage(nextPage);
+            setLoadingMore(false);
+            isFetchingRef.current = false; // 加载完成后重置标记
+        }, 1); // 模拟网络延迟
+    }, [fileGroups, filesToShow, currentPage]);
+
+    // 设置 IntersectionObserver 监听页面底部
     useEffect(() => {
-        if (!observerRef.current || loading || error || fileGroups.length === 0) return;
+        if (!observerRef.current || loading || error || fileGroups.length === 0 || loadingMore) {
+            return; // 避免在不必要时观察
+        }
 
         const observer = new IntersectionObserver(
             (entries) => {
-                if (entries[0].isIntersecting && !loadingMore) {
-                    // 用户滚动到距离底部 500px 时，加载下一页
+                if (entries[0].isIntersecting && !isFetchingRef.current) {
                     loadMoreFiles();
                 }
             },
             {
-                rootMargin: "500px", // 提前 500px 触发加载
-                threshold: 0, // 哨兵元素刚进入扩展区域时触发
+                rootMargin: "200px", // 减小触发区域，防止过早触发
+                threshold: 0,
             }
         );
 
@@ -77,37 +101,16 @@ export default function SameFilePage() {
                 observer.unobserve(observerRef.current);
             }
         };
-    }, [fileGroups, loading, loadingMore, error]);
-
-    // 加载更多文件的函数
-    const loadMoreFiles = () => {
-        if (filesToShow.length >= fileGroups.length) {
-            // 没有更多数据
-            return;
-        }
-
-        setLoadingMore(true);
-        const nextPage = currentPage + 1;
-        const startIndex = currentPage * PAGE_SIZE;
-        const endIndex = nextPage * PAGE_SIZE;
-        const nextFiles = fileGroups.slice(startIndex, endIndex);
-
-        // 直接追加下一页数据
-        setFilesToShow((prev) => [...prev, ...nextFiles]);
-        setCurrentPage(nextPage);
-        setLoadingMore(false);
-    };
+    }, [loading, error, fileGroups, loadingMore, loadMoreFiles]);
 
     const handleDeleteGroup = (groupId: number) => {
-        // 只更新删除组的集合，不立即更新 fileGroups
         setDeletedGroups(new Set(deletedGroups).add(groupId));
 
-        // 延迟更新 fileGroups，给动画足够时间完成
         setTimeout(() => {
             const remainingGroups = fileGroups.filter((group) => group.id !== groupId);
             setFileGroups(remainingGroups);
             setFilesToShow(remainingGroups.slice(0, currentPage * PAGE_SIZE));
-        }, 600); // 确保动画有足够时间完成
+        }, 600);
     };
 
     const showContent = !loading && !error && fileGroups.length > 0;
@@ -116,9 +119,7 @@ export default function SameFilePage() {
 
     return (
         <div className="min-h-screen flex flex-col">
-            {/* Header */}
-            <Header title={"Same Files"} />
-
+            <Header title={"Same Files"}/>
             <div className="container mx-auto p-6 relative min-h-screen">
                 {loading && (
                     <div className="flex items-center justify-center h-64">
@@ -155,7 +156,14 @@ export default function SameFilePage() {
                     </div>
                 )}
 
-                {/* 哨兵元素，用于触发懒加载 */}
+                {/* 加载更多提示 */}
+                {showContent && hasMoreFiles && loadingMore && (
+                    <div className="flex items-center justify-center py-4">
+                        <p className="text-gray-500">Loading more...</p>
+                    </div>
+                )}
+
+                {/* 哨兵元素 */}
                 {showContent && hasMoreFiles && (
                     <div ref={observerRef} className="h-1 w-full"></div>
                 )}

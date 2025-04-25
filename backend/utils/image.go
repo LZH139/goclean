@@ -8,7 +8,6 @@ import (
 	"goclean/config"
 	"image/jpeg"
 	"os"
-	"runtime"
 )
 
 // GetImageHash generates a perceptual hash and returns a 256x256 preview image for an image file.
@@ -70,7 +69,6 @@ func GetImageHash(path string) (hash uint64, preview []byte, err error) {
 	}
 
 	phash := hashObj.GetHash()
-	runtime.GC() // Suggest garbage collection
 
 	return phash, preview, nil
 }

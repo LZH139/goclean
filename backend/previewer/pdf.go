@@ -2,111 +2,63 @@ package previewer
 
 import (
 	"bytes"
+	"context"
 	"fmt"
-	"goclean/config"
+	"github.com/pkg/errors"
 	"image"
 	"image/jpeg"
-	"os"
+	"io"
 	"os/exec"
-	"path"
 	"time"
 )
 
+// readPdf converts the first page of a PDF to a JPEG image using streaming.
 func readPdf(pdfPath string) (image.Image, error) {
-	// 验证 PDF 文件是否存在
-	if _, err := os.Stat(pdfPath); os.IsNotExist(err) {
-		return nil, fmt.Errorf("PDF 文件不存在: %s", pdfPath)
+	// Try first page, fallback to second if fails
+	for _, page := range []string{"1", "2"} {
+		img, err := tryConvertPage(pdfPath, page)
+		if err == nil {
+			return img, nil
+		}
+		fmt.Printf("Failed to convert page %s: %v\n", page, err)
+	}
+	return nil, errors.New("failed to convert both page 1 and 2")
+}
+
+// tryConvertPage attempts to convert a specific page to JPEG using streaming.
+func tryConvertPage(pdfPath, page string) (image.Image, error) {
+	// Create context with timeout (3 seconds)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+
+	// Execute pdftoppm command with streaming output
+	cmd := exec.CommandContext(ctx, "pdftoppm", "-f", page, "-l", page, "-jpeg", "-singlefile", pdfPath)
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to create stdout pipe")
 	}
 
-	// 构造临时文件路径
-	tempFilePrefix := path.Join(config.GocleanPath, config.PreviewFolderName, "tmp")
-	tempFilePath := tempFilePrefix + ".jpg"
-
-	// 确保临时文件所在的目录存在
-	tempDir := path.Dir(tempFilePrefix)
-	if err := os.MkdirAll(tempDir, 0755); err != nil {
-		return nil, fmt.Errorf("创建临时目录失败: %v", err)
+	// Start the command
+	if err := cmd.Start(); err != nil {
+		return nil, errors.Wrap(err, "failed to start pdftoppm")
 	}
 
-	// 尝试读取第一页，失败则尝试第二页
-	for page := 1; page <= 2; page++ {
-		// 构造 pdftoppm 命令
-		cmd := exec.Command("pdftoppm", "-f", fmt.Sprintf("%d", page), "-l", fmt.Sprintf("%d", page), "-jpeg", "-singlefile", pdfPath, tempFilePrefix)
-
-		// 捕获 stderr 以便调试
-		var stderr bytes.Buffer
-		cmd.Stderr = &stderr
-
-		// 启动命令
-		if err := cmd.Start(); err != nil {
-			return nil, fmt.Errorf("启动 pdftoppm 失败 (page %d): %v", page, err)
-		}
-
-		// 等待最多3秒，每0.5秒检查一次文件
-		timeout := time.After(3 * time.Second)
-		ticker := time.Tick(500 * time.Millisecond)
-		fileGenerated := false
-
-		for {
-			select {
-			case <-timeout:
-				// 超时，杀死进程
-				cmd.Process.Kill()
-				return nil, fmt.Errorf("生成 JPEG 超时 (page %d)", page)
-			case <-ticker:
-				// 检查文件是否存在
-				if _, err := os.Stat(tempFilePath); err == nil {
-					fileGenerated = true
-					break
-				}
-			}
-
-			if fileGenerated {
-				break
-			}
-		}
-
-		// 等待命令完成
-		if err := cmd.Wait(); err != nil {
-			// 如果是第一页失败，继续尝试第二页
-			if page == 1 {
-				continue
-			}
-			return nil, fmt.Errorf("执行 pdftoppm 失败 (page %d): %v, stderr: %s", page, err, stderr.String())
-		}
-
-		// 读取临时文件内容
-		imgData, err := os.ReadFile(tempFilePath)
-		if err != nil {
-			return nil, fmt.Errorf("读取临时文件失败 (page %d): %v", page, err)
-		}
-
-		// 确保临时文件在函数结束时被删除
-		defer func() {
-			if err := os.Remove(tempFilePath); err != nil {
-				fmt.Printf("警告: 删除临时文件失败: %v\n", err)
-			}
-		}()
-
-		// 如果读取到的数据为空
-		if len(imgData) == 0 {
-			if page == 1 {
-				continue
-			}
-			return nil, fmt.Errorf("生成的 JPEG 文件为空: %s", tempFilePath)
-		}
-
-		// 解码 JPEG 数据为 image.Image
-		img, err := jpeg.Decode(bytes.NewReader(imgData))
-		if err != nil {
-			if page == 1 {
-				continue
-			}
-			return nil, fmt.Errorf("解码 JPEG 数据失败 (page %d): %v", page, err)
-		}
-
-		return img, nil
+	// Read and decode JPEG from stdout
+	var buf bytes.Buffer
+	if _, err := io.Copy(&buf, stdout); err != nil {
+		return nil, errors.Wrap(err, "failed to read pdftoppm output")
 	}
 
-	return nil, fmt.Errorf("无法生成预览: 第一页和第二页均失败")
+	// Wait for command to finish
+	if err := cmd.Wait(); err != nil {
+		return nil, errors.Wrap(err, "pdftoppm command failed")
+	}
+
+	// Decode JPEG from buffer
+	img, err := jpeg.Decode(&buf)
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to decode JPEG")
+	}
+
+	return img, nil
 }
