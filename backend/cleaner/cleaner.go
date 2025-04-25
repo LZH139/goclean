@@ -3,7 +3,6 @@ package cleaner
 import (
 	"fmt"
 	"github.com/rs/zerolog"
-	"github.com/vitali-fedulov/images4"
 	"goclean/config"
 	"goclean/db"
 	"goclean/log"
@@ -352,7 +351,7 @@ func (c *Cleaner) FindSimilarImages() ([]models.FileGroupResponse, error) {
 			}
 
 			// Check if images are similar (invalid icons will fail comparison)
-			if images4.Similar(file1.Icon, file2.Icon) {
+			if utils.CompareImageHashes(file1.Icon, file2.Icon, 10) {
 				similarFiles = append(similarFiles, file2)
 				processed[file2.ID] = true
 				c.logger.Debug().

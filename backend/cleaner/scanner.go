@@ -1,16 +1,15 @@
 package cleaner
 
 import (
-	"errors"
 	"fmt"
+	"github.com/bits-and-blooms/bloom/v3"
 	"github.com/google/uuid"
 	"github.com/rs/zerolog"
-	"github.com/vitali-fedulov/images4"
 	"goclean/config"
 	"goclean/db"
-	"goclean/imageReader"
 	"goclean/log"
 	"goclean/models"
+	"goclean/previewer"
 	"goclean/utils"
 	"io/fs"
 	"math"
@@ -59,22 +58,32 @@ type Scanner struct {
 	// Notification mechanism
 	scanCompleteCond *sync.Cond
 
-	previewFolder string
+	previewer *previewer.FilePreviewer
 
 	// 并发扫描参数
-	workerCount      int
-	existingFilesMap sync.Map
+	workerCount int
+
+	db db.DB
 }
 
 // NewScanner creates a new Scanner instance
 func NewScanner(rootDir string) *Scanner {
+	logger := log.Logger
+
+	boltdb, err := db.GetDB()
+	if err != nil {
+		logger.Error().Err(err).Msg("Failed to initialize database")
+		return nil
+	}
+
 	s := &Scanner{
 		rootDir:          rootDir,
-		logger:           log.Logger,
+		logger:           logger,
 		ignorePathList:   []string{},
 		scanCompleteCond: sync.NewCond(&sync.Mutex{}),
-		previewFolder:    path.Join(config.GocleanPath, config.PreviewFolderName),
+		previewer:        previewer.NewFilePreviewer(path.Join(config.GocleanPath, config.PreviewFolderName)),
 		workerCount:      runtime.NumCPU() / 2,
+		db:               boltdb,
 	}
 
 	// Ignore the program's own configuration directory
@@ -168,45 +177,6 @@ func (s *Scanner) updateScanProgress(currentPath string) {
 		Msg("Processing file")
 }
 
-func (s *Scanner) loadExistingFiles() {
-	boltdb, err := db.GetDB()
-	if err != nil {
-		s.logger.Error().Err(err).Msg("Failed to initialize database")
-		return
-	}
-
-	const batchSize = 1000 // 增加批量大小以减少查询次数
-	var offset int
-	for {
-		batchFiles, err := boltdb.FindFilesByQuery(db.Query{
-			IsDelete: new(bool),
-			Limit:    batchSize,
-			Skip:     offset,
-		})
-		if err != nil {
-			s.logger.Error().Err(err).Msg("Failed to retrieve existing files batch")
-			return
-		}
-		if len(batchFiles) == 0 {
-			break
-		}
-
-		// 批量加载到 sync.Map，减少锁竞争
-		for _, file := range batchFiles {
-			s.existingFilesMap.Store(file.Path, models.FileSummary{
-				ID:   file.ID,
-				Path: file.Path,
-				Hash: file.Hash,
-			})
-		}
-
-		offset += len(batchFiles) // 使用实际返回的批次大小
-		s.logger.Debug().Int("processed_files", offset).Msg("Processed batch for existing files")
-	}
-
-	s.logger.Info().Int("total_files", offset).Msg("Loaded existing files from database")
-}
-
 // Scan performs a full scan of the root directory
 func (s *Scanner) Scan() error {
 	// Check if scan is already running
@@ -228,19 +198,9 @@ func (s *Scanner) Scan() error {
 	// 2. begin actual scan
 	s.setScanStart(totalFiles)
 
-	// Load existing files for comparison
-	s.loadExistingFiles()
-
-	// Initialize database
-	boltdb, err := db.GetDB()
-	if err != nil {
-		s.logger.Error().Err(err).Msg("Failed to initialize database")
-		return fmt.Errorf("failed to initialize database: %v", err)
-	}
-	s.logger.Debug().Msg("Database initialized")
-
 	// Track which files we've seen during this scan
-	seenPaths := make(map[string]bool, totalFiles)
+	bloomFilter := bloom.NewWithEstimates(uint(totalFiles), 0.001)
+
 	taskChan := make(chan FileTask, 10)     // 任务管道，容量 1000
 	resultChan := make(chan FileResult, 10) // 结果管道，容量 1000
 	var scanWg sync.WaitGroup               // 用于等待主扫描 goroutine
@@ -279,7 +239,7 @@ func (s *Scanner) Scan() error {
 			}
 
 			// Mark this path as seen
-			seenPaths[path] = true
+			bloomFilter.AddString(path)
 
 			// Get file info
 			info, err := d.Info()
@@ -320,28 +280,10 @@ func (s *Scanner) Scan() error {
 	collectWg.Wait()
 
 	// Remove files that no longer exist
-	var toDelete []string
-	s.existingFilesMap.Range(func(epath, value interface{}) bool {
-		pathStr, ok1 := epath.(string)
-		fileInfo, ok2 := value.(models.FileSummary) // 用你实际的类型替换 YourFileInfoType
-
-		if !ok1 || !ok2 {
-			// 类型断言失败，跳过该项
-			return true
-		}
-
-		if !seenPaths[pathStr] {
-			toDelete = append(toDelete, fileInfo.ID)
-		}
-
-		return true
-	})
-
-	for _, fileId := range toDelete {
-		err = boltdb.DeleteFileInfos([]string{fileId})
-		if err != nil {
-			s.logger.Error().Err(err).Str("fileId", fileId).Msg("Failed to delete file info")
-		}
+	err = s.removeNonExistentFiles(bloomFilter)
+	if err != nil {
+		s.logger.Error().Err(err).Msg("Failed to remove non-existent files")
+		return fmt.Errorf("failed to remove non-existent files: %v", err)
 	}
 
 	// Calculate statistics
@@ -356,54 +298,105 @@ func (s *Scanner) Scan() error {
 	return nil
 }
 
+func (s *Scanner) removeNonExistentFiles(bloomFilter *bloom.BloomFilter) error {
+	s.logger.Info().Msg("Starting to remove non-existent file records")
+	defer func() {
+		bloomFilter = nil // 显式释放布隆过滤器
+	}()
+
+	var toDelete []string
+	const batchSize = 200
+	var offset int
+
+	for {
+		isDelete := false
+		files, err := s.db.FindFilesByQuery(db.Query{
+			IsDelete: &isDelete,
+			Limit:    batchSize,
+			Skip:     offset,
+		})
+		if err != nil {
+			s.logger.Error().Err(err).Msg("Failed to query files for deletion check")
+			return fmt.Errorf("failed to query files: %v", err)
+		}
+		if len(files) == 0 {
+			break
+		}
+
+		for _, file := range files {
+			if !bloomFilter.TestString(file.Path) {
+				toDelete = append(toDelete, file.ID)
+			}
+		}
+
+		offset += batchSize
+		s.logger.Debug().Int("processed_files", offset).Msg("Processed batch for deletion check")
+	}
+
+	if len(toDelete) > 0 {
+		err := s.db.DeleteFileInfos(toDelete)
+		if err != nil {
+			s.logger.Error().Err(err).Int("files_to_delete", len(toDelete)).Msg("Failed to delete file infos")
+			return fmt.Errorf("failed to delete file infos: %v", err)
+		}
+		s.logger.Info().Int("deleted_files", len(toDelete)).Msg("Successfully deleted non-existent file records")
+	} else {
+		s.logger.Info().Msg("No non-existent file records found to delete")
+	}
+
+	return nil
+}
+
 // 新增：工作 goroutine 处理函数，负责处理单个文件
 func (s *Scanner) worker(id int, taskChan <-chan FileTask, resultChan chan<- FileResult, wg *sync.WaitGroup) {
 	defer wg.Done()
 	s.logger.Info().Int("worker_id", id).Msg("Worker goroutine started")
 
 	for task := range taskChan {
-		taskPath := task.Path
-		taskInfo := task.Info
+		fPath := task.Path
+		fInfo := task.Info
+		s.updateScanProgress(fPath)
+
+		fileType := utils.GetFileType(fPath)
 
 		// Calculate file hash
-		hash, err := utils.CalculateFileHash(taskPath)
+		hash, err := utils.CalculateFileHash(fPath)
 		if err != nil {
-			s.logger.Warn().Err(err).Str("taskPath", taskPath).Msg("Failed to calculate file hash")
+			s.logger.Warn().Err(err).Str("fPath", fPath).Msg("Failed to calculate file hash")
 			hash = ""
 		}
 
-		// Check if file exists in database and hash is the same
+		// Check if file exists in database
 		var fileInfo models.FileInfo
+		existingFiles, err := s.db.FindFilesByQuery(db.Query{
+			Path: &fPath,
+		})
+		if err != nil {
+			s.logger.Error().Err(err).Str("fPath", fPath).Msg("Failed to query file from database")
+			resultChan <- FileResult{FileInfo: fileInfo, Error: fmt.Errorf("failed to query file: %v", err)}
+			continue
+		}
 
-		if v, ok := s.existingFilesMap.Load(taskPath); ok {
-			if fileSum, ok := v.(models.FileSummary); ok {
-				if hash != "" {
-					// 存在但不一样也创建
-					if fileSum.Hash != hash {
-						fileInfo = s.createFileInfo(taskInfo, taskPath, hash)
-						fileInfo.ID = fileSum.ID
-					} else {
-						// 存在且一样则忽略
-						s.logger.Debug().Int("worker_id", id).Str("taskPath", taskPath).Msg("File unchanged, skipping")
-						continue
-					}
-				} else {
-					// 存在但为空也创建
-					fileInfo = s.createFileInfo(taskInfo, taskPath, hash)
-					fileInfo.ID = fileSum.ID
-				}
-			} else {
-				resultChan <- FileResult{FileInfo: fileInfo, Error: errors.New(fmt.Sprintf("type assertion for %s failed", fileInfo.ID))}
+		if len(existingFiles) > 0 {
+			// File exists in database
+			existingFile := existingFiles[0]
+			if hash != "" && existingFile.Hash == hash {
+				// File unchanged, skip
+				s.logger.Debug().Int("worker_id", id).Str("fPath", fPath).Msg("File unchanged, skipping")
+				continue
 			}
+			// File exists but hash changed or hash is empty, update
+			fileInfo = s.createFileInfo(fInfo, fPath, hash, fileType)
+			fileInfo.ID = existingFile.ID
 		} else {
-			// 不存在则创建
-			fileInfo = s.createFileInfo(taskInfo, taskPath, hash)
+			// File does not exist, create new
+			fileInfo = s.createFileInfo(fInfo, fPath, hash, fileType)
 			fileInfo.ID = uuid.New().String()
 		}
 
 		// Send result to result channel
 		resultChan <- FileResult{FileInfo: fileInfo, Error: nil}
-		s.logger.Debug().Int("worker_id", id).Str("taskPath", taskPath).Msg("Processed file")
+		s.logger.Debug().Int("worker_id", id).Str("fPath", fPath).Msg("Processed file")
 	}
 }
 
@@ -412,36 +405,24 @@ func (s *Scanner) collectResults(resultChan <-chan FileResult, wg *sync.WaitGrou
 	defer wg.Done()
 	s.logger.Info().Msg("Collector goroutine started")
 
-	boltdb, err := db.GetDB()
-	if err != nil {
-		s.logger.Error().Err(err).Msg("Failed to initialize database")
-		return
-	}
-
-	const batchSize = 100
-	fileInfos := make([]models.FileInfo, 0, batchSize) // 预分配容量
+	const batchSize = 50 // 减少 batchSize，降低单次内存分配
+	fileInfos := make([]models.FileInfo, 0, batchSize)
 	for result := range resultChan {
-		s.updateScanProgress(result.FileInfo.Path)
-
-		if result.Error != nil {
-			s.logger.Error().Err(result.Error).Str("path", result.FileInfo.Path).Msg("Error in file result")
-			continue
-		}
-
+		// ... 逻辑 ...
 		fileInfos = append(fileInfos, result.FileInfo)
 		if len(fileInfos) >= batchSize {
-			err := boltdb.SaveFileInfos(toFileInfoPtrs(fileInfos))
+			err := s.db.SaveFileInfos(toFileInfoPtrs(fileInfos))
 			if err != nil {
 				s.logger.Error().Err(err).Int("batch_size", len(fileInfos)).Msg("Failed to save file info batch")
 			} else {
 				s.logger.Debug().Int("batch_size", len(fileInfos)).Msg("Successfully saved file info batch")
 			}
-			fileInfos = fileInfos[:0] // 清空切片，保留容量
+			fileInfos = make([]models.FileInfo, 0, batchSize) // 创建新切片，释放旧底层数组
 		}
 	}
 
 	if len(fileInfos) > 0 {
-		err := boltdb.SaveFileInfos(toFileInfoPtrs(fileInfos))
+		err := s.db.SaveFileInfos(toFileInfoPtrs(fileInfos))
 		if err != nil {
 			s.logger.Error().Err(err).Int("batch_size", len(fileInfos)).Msg("Failed to save remaining file info batch")
 		} else {
@@ -463,12 +444,6 @@ func toFileInfoPtrs(fileInfos []models.FileInfo) []*models.FileInfo {
 // CalculateStatistics calculates and saves various file statistics
 func (s *Scanner) CalculateStatistics() error {
 	s.logger.Info().Msg("Starting file statistics calculation")
-	dbInstance, err := db.GetDB()
-	if err != nil {
-		s.logger.Error().Err(err).Msg("Failed to initialize database")
-		return fmt.Errorf("failed to initialize database: %v", err)
-	}
-
 	// 使用流式查询代替一次性加载所有文件
 	typeStats := make(map[string]struct {
 		count int
@@ -478,11 +453,11 @@ func (s *Scanner) CalculateStatistics() error {
 	totalSize := int64(0)
 
 	// 分页查询，减少内存占用
-	const batchSize = 1000
+	const batchSize = 100
 	var offset int
 	for {
 		isDelete := false
-		batchFiles, err := dbInstance.FindFilesByQuery(db.Query{
+		batchFiles, err := s.db.FindFilesByQuery(db.Query{
 			IsDelete: &isDelete,
 			Limit:    batchSize,
 			Skip:     offset,
@@ -550,7 +525,7 @@ func (s *Scanner) CalculateStatistics() error {
 		FileStat:     result,
 	}
 
-	err = dbInstance.SaveSystemInfo(&systemInfo)
+	err := s.db.SaveSystemInfo(&systemInfo)
 	if err != nil {
 		s.logger.Error().Err(err).Msg("Failed to save system info")
 		return fmt.Errorf("failed to save system info: %v", err)
@@ -563,22 +538,29 @@ func (s *Scanner) CalculateStatistics() error {
 	return nil
 }
 
-func (s *Scanner) createFileInfo(fileInfo fs.FileInfo, path string, hash string) models.FileInfo {
+func (s *Scanner) createFileInfo(fileInfo fs.FileInfo, path string, hash string, fileType utils.FileType) models.FileInfo {
 	// File is new or changed, proceed with processing
-	fileType := utils.GetFileType(path)
-	log.Logger.Debug().Str("path", path).Str("type", fileType).Msg("Determined file type")
+	var preview models.Preview
 
+	imageHash := uint64(0)
 	// Calculate icon if it's an image
-	var icon images4.IconT
-	img, err := imageReader.OpenImage(path)
-	if err == nil {
-		icon = images4.Icon(img)
-		img = nil
-		log.Logger.Debug().Str("path", path).Msg("Generated image icon")
+	if fileType.IsImage() {
+		imageH, previewData, err := utils.GetImageHash(path)
+		if err != nil {
+			s.logger.Error().Err(err).Msg(fmt.Sprintf("%s Failed to generate image preview", path))
+			return models.FileInfo{}
+		}
+		preview.Data = previewData
+		preview.Type = "image"
+		imageHash = imageH
+	} else {
+		p, err := s.previewer.GeneratePreview(path)
+		if err != nil {
+			s.logger.Error().Err(err).Msg(fmt.Sprintf("%s Failed to generate preview", path))
+			return models.FileInfo{}
+		}
+		preview = p
 	}
-
-	//pviewer := previewer.NewFilePreviewer(s.previewFolder)
-	//preview, _ := pviewer.GeneratePreview(path)
 
 	// Create or update FileInfo model
 	return models.FileInfo{
@@ -586,10 +568,10 @@ func (s *Scanner) createFileInfo(fileInfo fs.FileInfo, path string, hash string)
 		Path:     path,
 		ModTime:  fileInfo.ModTime(),
 		Size:     fileInfo.Size(),
-		Type:     fileType,
+		Type:     fileType.String(),
 		Hash:     hash,
-		Icon:     icon,
-		Preview:  models.Preview{},
+		Icon:     imageHash,
+		Preview:  preview,
 		IsDelete: false,
 	}
 }

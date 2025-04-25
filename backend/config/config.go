@@ -26,7 +26,7 @@ const (
 
 // Previewer
 const (
-	PreviewSize  = 128 // 预览图片尺寸
+	PreviewSize  = 256 // 预览图片尺寸
 	JPEGQuality  = 75  // JPEG压缩质量
 	MaxTextLines = 100 // 最大读取行数
 )

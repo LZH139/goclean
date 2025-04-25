@@ -17,9 +17,114 @@ import (
 	"github.com/gabriel-vasile/mimetype"
 )
 
+// FileType represents a file type with associated methods to check its category.
+type FileType struct {
+	Type string // File type (e.g., "jpg", "mp4", "txt", "unknown")
+}
+
+// IsImage returns true if the file type is an image.
+func (ft FileType) IsImage() bool {
+	imageTypes := map[string]bool{
+		"png":  true,
+		"apng": true,
+		"jpg":  true,
+		"jxl":  true,
+		"jp2":  true,
+		"jpf":  true,
+		"jpm":  true,
+		"jxs":  true,
+		"gif":  true,
+		"webp": true,
+		"tiff": true,
+		"bmp":  true,
+		"ico":  true,
+		"avif": true,
+		"heic": true,
+		"heif": true,
+		"bpg":  true,
+		"djvu": true,
+		"hdr":  true,
+		"icns": true,
+		"jxr":  true,
+		"psd":  true,
+		"svg":  true,
+		"xcf":  true,
+		"pat":  true,
+		"gbr":  true,
+	}
+	return imageTypes[ft.Type]
+}
+
+// IsVideo returns true if the file type is a video.
+func (ft FileType) IsVideo() bool {
+	videoTypes := map[string]bool{
+		"mpeg": true,
+		"mov":  true,
+		"mp4":  true,
+		"3gp":  true,
+		"3g2":  true,
+		"m4v":  true,
+		"mj2":  true,
+		"dvb":  true,
+		"webm": true,
+		"avi":  true,
+		"flv":  true,
+		"mkv":  true,
+		"asf":  true,
+		"ogv":  true,
+		"rmvb": true,
+	}
+	return videoTypes[ft.Type]
+}
+
+// IsText returns true if the file type is a text-based file.
+func (ft FileType) IsText() bool {
+	textTypes := map[string]bool{
+		"txt":     true,
+		"html":    true,
+		"xml":     true,
+		"rss":     true,
+		"atom":    true,
+		"x3d":     true,
+		"kml":     true,
+		"xlf":     true,
+		"dae":     true,
+		"gml":     true,
+		"gpx":     true,
+		"tcx":     true,
+		"amf":     true,
+		"3mf":     true,
+		"xfdf":    true,
+		"owl":     true,
+		"php":     true,
+		"js":      true,
+		"lua":     true,
+		"pl":      true,
+		"py":      true,
+		"json":    true,
+		"geojson": true,
+		"ndjson":  true,
+		"rtf":     true,
+		"srt":     true,
+		"tcl":     true,
+		"csv":     true,
+		"tsv":     true,
+		"vcf":     true,
+		"ics":     true,
+		"warc":    true,
+		"vtt":     true,
+	}
+	return textTypes[ft.Type]
+}
+
+// String returns the file type as a string.
+func (ft FileType) String() string {
+	return ft.Type
+}
+
 // GetFileType returns the file type as a string (e.g., "mp4", "pdf") based on MIME type or extension.
 // If the MIME type is not recognized or file has no extension, returns "unknown".
-func GetFileType(filePath string) string {
+func GetFileType(filePath string) FileType {
 	// Detect MIME type using mimetype library
 	mimetype.SetLimit(1024 * 1024)
 	// Map MIME types to file types
@@ -204,14 +309,14 @@ func GetFileType(filePath string) string {
 	// Get the MIME type string
 	mimeStr = mime.String()
 	if fileType, exists := mimeToType[mimeStr]; exists {
-		return fileType
+		return FileType{Type: fileType}
 	}
 otherDetecter:
 	fileType, err := getTypeByReading(filePath)
 	if err != nil {
-		return getTypeFromExtension(filePath)
+		return FileType{Type: getTypeFromExtension(filePath)}
 	}
-	return fileType
+	return FileType{Type: fileType}
 }
 
 // getTypeFromExtension extracts the file extension and returns it as the file type.

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/rs/zerolog"
@@ -29,6 +30,7 @@ var (
 	bucketIndexType     = []byte("index_type")
 	bucketIndexHash     = []byte("index_hash")
 	bucketIndexSize     = []byte("index_size")
+	bucketIndexPath     = []byte("index_path") // 新增 Path 索引 bucket
 )
 
 // Query 模拟 Storm 的查询条件
@@ -39,6 +41,7 @@ type Query struct {
 	Hash     *string
 	MinSize  *int64
 	IDs      []string
+	Path     *string // 新增 Path 查询条件
 	Limit    int
 	Skip     int
 }
@@ -65,6 +68,7 @@ func NewBoltDB(dbPath string) (*BoltDB, error) {
 			bucketIndexType,
 			bucketIndexHash,
 			bucketIndexSize,
+			bucketIndexPath, // 添加 Path 索引 bucket
 		} {
 			if _, err := tx.CreateBucketIfNotExists(bucket); err != nil {
 				return fmt.Errorf("failed to create bucket %s: %v", string(bucket), err)
@@ -152,6 +156,7 @@ func (b *BoltDB) SaveFileInfos(fileInfos []*models.FileInfo) error {
 		typeBucket := tx.Bucket(bucketIndexType)
 		hashBucket := tx.Bucket(bucketIndexHash)
 		sizeBucket := tx.Bucket(bucketIndexSize)
+		pathBucket := tx.Bucket(bucketIndexPath) // 新增 Path 索引 bucket
 
 		for _, fi := range fileInfos {
 			// 保存 FileInfo
@@ -218,6 +223,20 @@ func (b *BoltDB) SaveFileInfos(fileInfos []*models.FileInfo) error {
 			if data, err := json.Marshal(sizeIDs); err == nil {
 				sizeBucket.Put(sizeKey, data)
 			}
+
+			// 更新 Path 索引
+			if fi.Path != "" {
+				var pathIDs []string
+				if data := pathBucket.Get([]byte(fi.Path)); data != nil {
+					if err := json.Unmarshal(data, &pathIDs); err != nil {
+						b.logger.Error().Err(err).Msg("Failed to unmarshal path index")
+					}
+				}
+				pathIDs = append(pathIDs, fi.ID)
+				if data, err := json.Marshal(pathIDs); err == nil {
+					pathBucket.Put([]byte(fi.Path), data)
+				}
+			}
 		}
 		return nil
 	})
@@ -237,6 +256,7 @@ func (b *BoltDB) DeleteFileInfos(ids []string) error {
 		typeBucket := tx.Bucket(bucketIndexType)
 		hashBucket := tx.Bucket(bucketIndexHash)
 		sizeBucket := tx.Bucket(bucketIndexSize)
+		pathBucket := tx.Bucket(bucketIndexPath) // 新增 Path 索引 bucket
 
 		for _, id := range ids {
 			// 获取 FileInfo 以更新索引
@@ -320,6 +340,23 @@ func (b *BoltDB) DeleteFileInfos(ids []string) error {
 					}
 				}
 			}
+
+			// 更新 Path 索引
+			if fi.Path != "" {
+				var pathIDs []string
+				if data := pathBucket.Get([]byte(fi.Path)); data != nil {
+					if err := json.Unmarshal(data, &pathIDs); err == nil {
+						pathIDs = removeID(pathIDs, id)
+						if len(pathIDs) > 0 {
+							if data, err := json.Marshal(pathIDs); err == nil {
+								pathBucket.Put([]byte(fi.Path), data)
+							}
+						} else {
+							pathBucket.Delete([]byte(fi.Path))
+						}
+					}
+				}
+			}
 		}
 		return nil
 	})
@@ -339,6 +376,7 @@ func (b *BoltDB) UpdateFileInfoField(id, field string, value interface{}) error 
 		typeBucket := tx.Bucket(bucketIndexType)
 		hashBucket := tx.Bucket(bucketIndexHash)
 		sizeBucket := tx.Bucket(bucketIndexSize)
+		pathBucket := tx.Bucket(bucketIndexPath) // 新增 Path 索引 bucket
 
 		// 获取当前 FileInfo
 		var fi models.FileInfo
@@ -355,6 +393,7 @@ func (b *BoltDB) UpdateFileInfoField(id, field string, value interface{}) error 
 		oldType := fi.Type
 		oldHash := fi.Hash
 		oldSize := fi.Size
+		oldPath := fi.Path // 保存旧 Path
 
 		// 更新字段
 		switch field {
@@ -387,6 +426,12 @@ func (b *BoltDB) UpdateFileInfoField(id, field string, value interface{}) error 
 				fi.Preview = v
 			} else {
 				return fmt.Errorf("invalid value for Preview")
+			}
+		case "Path":
+			if v, ok := value.(string); ok {
+				fi.Path = v
+			} else {
+				return fmt.Errorf("invalid value for Path")
 			}
 		default:
 			return fmt.Errorf("unsupported field: %s", field)
@@ -521,6 +566,35 @@ func (b *BoltDB) UpdateFileInfoField(id, field string, value interface{}) error 
 			}
 		}
 
+		// 更新 Path 索引
+		if field == "Path" && oldPath != fi.Path {
+			var oldPathIDs, newPathIDs []string
+			if data := pathBucket.Get([]byte(oldPath)); data != nil {
+				if err := json.Unmarshal(data, &oldPathIDs); err == nil {
+					oldPathIDs = removeID(oldPathIDs, id)
+					if len(oldPathIDs) > 0 {
+						if data, err := json.Marshal(oldPathIDs); err == nil {
+							pathBucket.Put([]byte(oldPath), data)
+						}
+					} else {
+						pathBucket.Delete([]byte(oldPath))
+					}
+				}
+			}
+			if data := pathBucket.Get([]byte(fi.Path)); data != nil {
+				if err := json.Unmarshal(data, &newPathIDs); err == nil {
+					newPathIDs = append(newPathIDs, id)
+					if data, err := json.Marshal(newPathIDs); err == nil {
+						pathBucket.Put([]byte(fi.Path), data)
+					}
+				}
+			} else {
+				if data, err := json.Marshal([]string{id}); err == nil {
+					pathBucket.Put([]byte(fi.Path), data)
+				}
+			}
+		}
+
 		return nil
 	})
 	if err != nil {
@@ -540,6 +614,7 @@ func (b *BoltDB) FindFilesByQuery(query Query) ([]*models.FileInfo, error) {
 		typeBucket := tx.Bucket(bucketIndexType)
 		hashBucket := tx.Bucket(bucketIndexHash)
 		sizeBucket := tx.Bucket(bucketIndexSize)
+		pathBucket := tx.Bucket(bucketIndexPath) // 新增 Path 索引 bucket
 
 		// 处理 ID 查询
 		if len(query.IDs) > 0 {
@@ -638,6 +713,38 @@ func (b *BoltDB) FindFilesByQuery(query Query) ([]*models.FileInfo, error) {
 					resultIDs = sizeIDs
 				} else {
 					resultIDs = intersectIDs(resultIDs, sizeIDs)
+				}
+			} else {
+				resultIDs = nil
+			}
+		}
+
+		// 处理 Path 查询
+		if query.Path != nil && *query.Path != "" {
+			var pathIDs []string
+			// 支持前缀匹配（例如查询某个目录下的文件）
+			c := pathBucket.Cursor()
+			prefix := []byte(*query.Path)
+			for k, v := c.Seek(prefix); k != nil && strings.HasPrefix(string(k), string(prefix)); k, v = c.Next() {
+				var ids []string
+				if err := json.Unmarshal(v, &ids); err != nil {
+					return err
+				}
+				pathIDs = append(pathIDs, ids...)
+			}
+			// 精确匹配
+			if data := pathBucket.Get(prefix); data != nil {
+				var ids []string
+				if err := json.Unmarshal(data, &ids); err != nil {
+					return err
+				}
+				pathIDs = append(pathIDs, ids...)
+			}
+			if len(pathIDs) > 0 {
+				if len(resultIDs) == 0 {
+					resultIDs = pathIDs
+				} else {
+					resultIDs = intersectIDs(resultIDs, pathIDs)
 				}
 			} else {
 				resultIDs = nil

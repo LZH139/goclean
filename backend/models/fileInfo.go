@@ -1,7 +1,6 @@
 package models
 
 import (
-	"github.com/vitali-fedulov/images4"
 	"time"
 )
 
@@ -25,8 +24,8 @@ type FileInfo struct {
 	Type    string
 	Preview Preview
 
-	Hash string        `storm:"index"`
-	Icon images4.IconT `storm:"index"`
+	Hash string `storm:"index"`
+	Icon uint64 `storm:"index"`
 
 	IsDelete bool
 }
