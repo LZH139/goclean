@@ -175,6 +175,11 @@ export default function FilesPage() {
         setShowModal(true);
     };
 
+    const handleCloseModal = () => {
+        setShowModal(false);
+        setSelectedFiles(new Set()); // 重置选中状态
+    };
+
     const showContent = !loading && !error && files.length > 0;
     const showEmptyMessage = !loading && !error && files.length === 0;
     const pageTitle = extension ? `${extension.toUpperCase()} Files` : "Files";
@@ -283,7 +288,7 @@ export default function FilesPage() {
                     files={filesToShow}
                     initialIndex={previewIndex}
                     isOpen={showModal}
-                    onClose={() => setShowModal(false)}
+                    onClose={handleCloseModal}
                 />
             )}
         </div>

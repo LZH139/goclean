@@ -179,7 +179,7 @@ export function FilePreview({
                 {renderPreview()}
 
                 <div
-                    className="absolute bottom-0 left-0 right-0 h-1/3 bg-gradient-to-t from-black/80 via-black/50 to-transparent transform transition-transform duration-300 translate-y-full group-hover:translate-y-0 z-30"
+                    className="absolute bottom-0 left-0 right-0 h-1/3 bg-gradient-to-t from-black/80 via-black/50 to-transparent transform transition-transform duration-300 translate-y-full group-hover:translate-y-0 z-28"
                 >
                     <div className="absolute bottom-0 left-0 right-0 p-2 text-white space-y-0.5">
                         <p className="text-xs font-medium truncate">{file.name}</p>

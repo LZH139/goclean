@@ -113,6 +113,11 @@ export function FileGroupCard({
         }, 600);
     };
 
+    const handleCloseModal = () => {
+        setShowModal(false);
+        setSelectedFiles(new Set()); // 重置选中状态
+    };
+
     const hasSelectedFiles = selectedFiles.size > 0;
     const deleteButtonStyle = cn("", hasSelectedFiles ? "text-red-600" : "cursor-default");
 
@@ -191,36 +196,42 @@ export function FileGroupCard({
                             <div className="w-full flex gap-4 p-4">
                                 <AnimatePresence mode="popLayout">
                                     {files.map((file, index) => (
-                                        <motion.div
-                                            key={file.id}
-                                            transition={{
-                                                type: "spring",
-                                                stiffness: 300,
-                                                damping: 30,
-                                                opacity: { duration: 0.2 }
-                                            }}
-                                            className="w-48 h-48 overflow-hidden shrink-0 rounded-xl"
-                                            initial={{ scale: 1, opacity: 1 }}
-                                            animate={{ scale: 1, opacity: 1 }}
-                                            exit={{
-                                                scale: 0,
-                                                opacity: 0,
-                                                transition: { duration: 0.2, ease: "easeInOut" },
-                                            }}
-                                            layout
+                                        <div
+                                            key={file.id + "-container"} // 避免与内部motion.div的key冲突
+                                            className="w-48 h-48 shrink-0 rounded-2xl overflow-hidden"
                                         >
-                                            <FilePreview
-                                                file={file}
-                                                isSelected={selectedFiles.has(file.id)}
-                                                onToggleSelection={() => toggleFileSelection(file.id)}
-                                                onOpenModal={() => openModal(index)}
-                                            />
-                                        </motion.div>
+                                            {/* 动态动画容器，只负责运动效果 */}
+                                            <motion.div
+                                                key={file.id}
+                                                transition={{
+                                                    type: "spring",
+                                                    stiffness: 300,
+                                                    damping: 30,
+                                                    opacity: {duration: 0.2}
+                                                }}
+                                                className="w-full h-full" // 继承外层容器尺寸
+                                                initial={{scale: 1, opacity: 1}}
+                                                animate={{scale: 1, opacity: 1}}
+                                                exit={{
+                                                    scale: 0,
+                                                    opacity: 0,
+                                                    transition: {duration: 0.2, ease: "easeInOut"},
+                                                }}
+                                                layout
+                                            >
+                                                <FilePreview
+                                                    file={file}
+                                                    isSelected={selectedFiles.has(file.id)}
+                                                    onToggleSelection={() => toggleFileSelection(file.id)}
+                                                    onOpenModal={() => openModal(index)}
+                                                />
+                                            </motion.div>
+                                        </div>
                                     ))}
                                 </AnimatePresence>
                             </div>
                         </div>
-                        <ScrollBar orientation="horizontal" />
+                        <ScrollBar orientation="horizontal"/>
                     </ScrollArea>
 
                     <Button
@@ -253,7 +264,7 @@ export function FileGroupCard({
             </Card>
 
             {showModal && (
-                <FilePreviewModal files={files} initialIndex={previewIndex} isOpen={showModal} />
+                <FilePreviewModal files={files} initialIndex={previewIndex} isOpen={showModal} onClose={handleCloseModal}/>
             )}
         </motion.div>
     );

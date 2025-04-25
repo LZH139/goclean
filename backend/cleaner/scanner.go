@@ -64,6 +64,8 @@ type Scanner struct {
 	workerCount int
 
 	db db.DB
+
+	largeImageSem *sync.Mutex
 }
 
 // NewScanner creates a new Scanner instance
@@ -83,6 +85,7 @@ func NewScanner(rootDir string) *Scanner {
 		scanCompleteCond: sync.NewCond(&sync.Mutex{}),
 		previewer:        previewer.NewFilePreviewer(path.Join(config.GocleanPath, config.PreviewFolderName)),
 		workerCount:      runtime.NumCPU() / 2,
+		largeImageSem:    &sync.Mutex{},
 		db:               boltdb,
 	}
 
@@ -201,11 +204,11 @@ func (s *Scanner) Scan() error {
 	// Track which files we've seen during this scan
 	bloomFilter := bloom.NewWithEstimates(uint(totalFiles), 0.001)
 
-	taskChan := make(chan FileTask, 10)     // 任务管道，容量 1000
-	resultChan := make(chan FileResult, 10) // 结果管道，容量 1000
-	var scanWg sync.WaitGroup               // 用于等待主扫描 goroutine
-	var workerWg sync.WaitGroup             // 用于等待工作 goroutine
-	var collectWg sync.WaitGroup            // 用于等待收集 goroutine
+	taskChan := make(chan FileTask, 4)     // 任务管道，容量 1000
+	resultChan := make(chan FileResult, 4) // 结果管道，容量 1000
+	var scanWg sync.WaitGroup              // 用于等待主扫描 goroutine
+	var workerWg sync.WaitGroup            // 用于等待工作 goroutine
+	var collectWg sync.WaitGroup           // 用于等待收集 goroutine
 
 	scanWg.Add(1)
 	go func() {
@@ -301,11 +304,13 @@ func (s *Scanner) Scan() error {
 func (s *Scanner) removeNonExistentFiles(bloomFilter *bloom.BloomFilter) error {
 	s.logger.Info().Msg("Starting to remove non-existent file records")
 	defer func() {
-		bloomFilter = nil // 显式释放布隆过滤器
+		bloomFilter.ClearAll() // 清空位数组
+		bloomFilter = nil      // 显式释放
+		runtime.GC()           // 强制触发 GC
 	}()
 
 	var toDelete []string
-	const batchSize = 200
+	const batchSize = 50
 	var offset int
 
 	for {
@@ -331,6 +336,7 @@ func (s *Scanner) removeNonExistentFiles(bloomFilter *bloom.BloomFilter) error {
 
 		offset += batchSize
 		s.logger.Debug().Int("processed_files", offset).Msg("Processed batch for deletion check")
+		runtime.GC()
 	}
 
 	if len(toDelete) > 0 {
@@ -405,10 +411,9 @@ func (s *Scanner) collectResults(resultChan <-chan FileResult, wg *sync.WaitGrou
 	defer wg.Done()
 	s.logger.Info().Msg("Collector goroutine started")
 
-	const batchSize = 50 // 减少 batchSize，降低单次内存分配
+	const batchSize = 10 // 减少 batchSize，降低单次内存分配
 	fileInfos := make([]models.FileInfo, 0, batchSize)
 	for result := range resultChan {
-		// ... 逻辑 ...
 		fileInfos = append(fileInfos, result.FileInfo)
 		if len(fileInfos) >= batchSize {
 			err := s.db.SaveFileInfos(toFileInfoPtrs(fileInfos))
@@ -417,7 +422,8 @@ func (s *Scanner) collectResults(resultChan <-chan FileResult, wg *sync.WaitGrou
 			} else {
 				s.logger.Debug().Int("batch_size", len(fileInfos)).Msg("Successfully saved file info batch")
 			}
-			fileInfos = make([]models.FileInfo, 0, batchSize) // 创建新切片，释放旧底层数组
+			fileInfos = fileInfos[:0]
+			runtime.GC()
 		}
 	}
 
@@ -539,12 +545,20 @@ func (s *Scanner) CalculateStatistics() error {
 }
 
 func (s *Scanner) createFileInfo(fileInfo fs.FileInfo, path string, hash string, fileType utils.FileType) models.FileInfo {
+	const largeFileThreshold = 10 * 1024 * 1024
+
 	// File is new or changed, proceed with processing
 	var preview models.Preview
 
 	imageHash := uint64(0)
 	// Calculate icon if it's an image
 	if fileType.IsImage() {
+
+		if fileInfo.Size() > largeFileThreshold {
+			s.largeImageSem.Lock()
+			defer s.largeImageSem.Unlock()
+		}
+
 		imageH, previewData, err := utils.GetImageHash(path)
 		if err != nil {
 			s.logger.Error().Err(err).Msg(fmt.Sprintf("%s Failed to generate image preview", path))
@@ -553,6 +567,8 @@ func (s *Scanner) createFileInfo(fileInfo fs.FileInfo, path string, hash string,
 		preview.Data = previewData
 		preview.Type = "image"
 		imageHash = imageH
+		previewData = nil
+		runtime.GC()
 	} else {
 		p, err := s.previewer.GeneratePreview(path)
 		if err != nil {
@@ -561,8 +577,6 @@ func (s *Scanner) createFileInfo(fileInfo fs.FileInfo, path string, hash string,
 		}
 		preview = p
 	}
-
-	defer runtime.GC()
 
 	// Create or update FileInfo model
 	return models.FileInfo{
