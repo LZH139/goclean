@@ -44,7 +44,9 @@ func readPlainText(filePath string) (string, error) {
 	// Create a transforming reader to convert to UTF-8
 	reader := transform.NewReader(file, enc.NewDecoder())
 	scanner := bufio.NewScanner(reader)
-	scanner.Buffer(make([]byte, 4096), 4096) // Small buffer for embedded systems
+	// 设置缓冲区为 2MB
+	const maxCapacity = 2 * 1024 * 1024 // 2MB
+	scanner.Buffer(make([]byte, maxCapacity), maxCapacity)
 
 	var buffer bytes.Buffer
 	lineCount := 0

@@ -84,7 +84,7 @@ func NewScanner(rootDir string) *Scanner {
 		ignorePathList:   []string{},
 		scanCompleteCond: sync.NewCond(&sync.Mutex{}),
 		previewer:        previewer.NewFilePreviewer(path.Join(config.GocleanPath, config.PreviewFolderName)),
-		workerCount:      runtime.NumCPU() / 2,
+		workerCount:      runtime.NumCPU(),
 		largeImageSem:    &sync.Mutex{},
 		db:               boltdb,
 	}
