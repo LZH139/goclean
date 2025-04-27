@@ -7,6 +7,7 @@ import (
 	"github.com/gabriel-vasile/mimetype"
 	"goclean/config"
 	"goclean/models"
+	"goclean/utils"
 	"image"
 	"image/jpeg"
 	"os"
@@ -53,7 +54,7 @@ func (fp *FilePreviewer) GeneratePreview(filePath string) (models.Preview, error
 		if err != nil {
 			return models.Preview{}, err
 		}
-		return fp.compressImageToByte(img)
+		return fp.generatePreview(img)
 
 	case mtype.Is("video/x-msvideo"),
 		mtype.Is("video/x-matroska"),
@@ -62,14 +63,14 @@ func (fp *FilePreviewer) GeneratePreview(filePath string) (models.Preview, error
 		if err != nil {
 			return models.Preview{}, err
 		}
-		return fp.compressImageToByte(img)
+		return fp.generatePreview(img)
 
 	case mtype.Is("application/pdf"):
 		img, err := readPdf(filePath)
 		if err != nil {
 			return models.Preview{}, err
 		}
-		return fp.compressImageToByte(img)
+		return fp.generatePreview(img)
 
 	case mtype.Is("application/epub+zip"):
 		str, err := readPlainText(filePath)
@@ -169,7 +170,7 @@ func (fp *FilePreviewer) GeneratePreview(filePath string) (models.Preview, error
 	}
 }
 
-func (fp *FilePreviewer) GenerateClearPreview(filePath string) (image.Image, error) {
+func (fp *FilePreviewer) GenerateClearPreview(filePath string) ([]byte, error) {
 	// Detect MIME type of the file
 	mtype, err := mimetype.DetectFile(filePath)
 	if err != nil {
@@ -210,7 +211,7 @@ func (fp *FilePreviewer) GenerateClearPreview(filePath string) (image.Image, err
 }
 
 // compressImage resizes and compresses the image to fit within size constraints.
-func (fp *FilePreviewer) compressImage(img image.Image) (image.Image, error) {
+func (fp *FilePreviewer) compressImage(img image.Image) ([]byte, error) {
 	// Calculate resized dimensions while maintaining aspect ratio
 	bounds := img.Bounds()
 	aspectRatio := float64(bounds.Dx()) / float64(bounds.Dy())
@@ -227,10 +228,23 @@ func (fp *FilePreviewer) compressImage(img image.Image) (image.Image, error) {
 	// Resize image
 	compressedImg := imaging.Resize(img, newWidth, newHeight, imaging.Lanczos)
 
-	return compressedImg, nil
+	// Encode the resized image to JPEG (you can change to PNG if needed)
+	var buf bytes.Buffer
+	err := jpeg.Encode(&buf, compressedImg, &jpeg.Options{Quality: 80})
+	if err != nil {
+		return nil, fmt.Errorf("failed to encode image: %v", err)
+	}
+
+	// Compress the encoded image data
+	compressedData, err := utils.Compress(buf.Bytes())
+	if err != nil {
+		return nil, fmt.Errorf("failed to compress image: %v", err)
+	}
+
+	return compressedData, nil
 }
 
-func (fp *FilePreviewer) compressImageToByte(img image.Image) (models.Preview, error) {
+func (fp *FilePreviewer) generatePreview(img image.Image) (models.Preview, error) {
 
 	// 计算缩放后的尺寸，保持原图像长宽比
 	bounds := img.Bounds()

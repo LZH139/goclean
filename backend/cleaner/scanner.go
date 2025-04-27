@@ -3,7 +3,6 @@ package cleaner
 import (
 	"fmt"
 	"github.com/bits-and-blooms/bloom/v3"
-	"github.com/google/uuid"
 	"github.com/rs/zerolog"
 	"goclean/config"
 	"goclean/db"
@@ -11,6 +10,7 @@ import (
 	"goclean/models"
 	"goclean/previewer"
 	"goclean/utils"
+	"image"
 	"io/fs"
 	"math"
 	"os"
@@ -63,7 +63,7 @@ type Scanner struct {
 	// 并发扫描参数
 	workerCount int
 
-	db db.DB
+	db *db.DB
 
 	largeImageSem *sync.Mutex
 }
@@ -72,11 +72,7 @@ type Scanner struct {
 func NewScanner(rootDir string) *Scanner {
 	logger := log.Logger
 
-	boltdb, err := db.GetDB()
-	if err != nil {
-		logger.Error().Err(err).Msg("Failed to initialize database")
-		return nil
-	}
+	boltdb := db.GetDB()
 
 	s := &Scanner{
 		rootDir:          rootDir,
@@ -202,7 +198,7 @@ func (s *Scanner) Scan() error {
 	s.setScanStart(totalFiles)
 
 	// Track which files we've seen during this scan
-	bloomFilter := bloom.NewWithEstimates(uint(totalFiles), 0.001)
+	bloomFilter := bloom.NewWithEstimates(uint(totalFiles), 0.01)
 
 	taskChan := make(chan FileTask, 4)     // 任务管道，容量 1000
 	resultChan := make(chan FileResult, 4) // 结果管道，容量 1000
@@ -282,11 +278,17 @@ func (s *Scanner) Scan() error {
 	// 等待收集 goroutine 完成
 	collectWg.Wait()
 
+	// 建立索引
+	err = s.db.BuildAllIndexes()
+	if err != nil {
+		s.logger.Error().Err(err).Msg("Failed to build all indexes")
+		return fmt.Errorf("failed to build all indexes: %v", err)
+	}
+
 	// Remove files that no longer exist
 	err = s.removeNonExistentFiles(bloomFilter)
 	if err != nil {
 		s.logger.Error().Err(err).Msg("Failed to remove non-existent files")
-		return fmt.Errorf("failed to remove non-existent files: %v", err)
 	}
 
 	// Calculate statistics
@@ -310,37 +312,21 @@ func (s *Scanner) removeNonExistentFiles(bloomFilter *bloom.BloomFilter) error {
 	}()
 
 	var toDelete []string
-	const batchSize = 50
-	var offset int
-
-	for {
-		isDelete := false
-		files, err := s.db.FindFilesByQuery(db.Query{
-			IsDelete: &isDelete,
-			Limit:    batchSize,
-			Skip:     offset,
-		})
-		if err != nil {
-			s.logger.Error().Err(err).Msg("Failed to query files for deletion check")
-			return fmt.Errorf("failed to query files: %v", err)
-		}
-		if len(files) == 0 {
-			break
-		}
-
+	err := s.db.IterateFiles(func(files []models.FileInfo) error {
 		for _, file := range files {
-			if !bloomFilter.TestString(file.Path) {
+			if !bloomFilter.TestString(file.Path) && !file.IsDelete {
 				toDelete = append(toDelete, file.ID)
 			}
 		}
-
-		offset += batchSize
-		s.logger.Debug().Int("processed_files", offset).Msg("Processed batch for deletion check")
-		runtime.GC()
+		return nil
+	})
+	if err != nil {
+		s.logger.Error().Err(err).Msg("Failed to iterate files for deletion check")
+		return fmt.Errorf("failed to iterate files: %v", err)
 	}
 
 	if len(toDelete) > 0 {
-		err := s.db.DeleteFileInfos(toDelete)
+		err = s.db.DeleteFileInfos(toDelete)
 		if err != nil {
 			s.logger.Error().Err(err).Int("files_to_delete", len(toDelete)).Msg("Failed to delete file infos")
 			return fmt.Errorf("failed to delete file infos: %v", err)
@@ -368,24 +354,21 @@ func (s *Scanner) worker(id int, taskChan <-chan FileTask, resultChan chan<- Fil
 		// Calculate file hash
 		hash, err := utils.CalculateFileHash(fPath)
 		if err != nil {
-			s.logger.Warn().Err(err).Str("fPath", fPath).Msg("Failed to calculate file hash")
+			s.logger.Error().Err(err).Str("fPath", fPath).Msg("Failed to calculate file hash")
 			hash = ""
 		}
 
 		// Check if file exists in database
 		var fileInfo models.FileInfo
-		existingFiles, err := s.db.FindFilesByQuery(db.Query{
-			Path: &fPath,
-		})
-		if err != nil {
+		existingFile, err := s.db.FindFileByPath(fPath)
+		if err != nil && err != db.ErrPathNotFound {
 			s.logger.Error().Err(err).Str("fPath", fPath).Msg("Failed to query file from database")
 			resultChan <- FileResult{FileInfo: fileInfo, Error: fmt.Errorf("failed to query file: %v", err)}
 			continue
 		}
 
-		if len(existingFiles) > 0 {
+		if existingFile != nil {
 			// File exists in database
-			existingFile := existingFiles[0]
 			if hash != "" && existingFile.Hash == hash {
 				// File unchanged, skip
 				s.logger.Debug().Int("worker_id", id).Str("fPath", fPath).Msg("File unchanged, skipping")
@@ -397,7 +380,7 @@ func (s *Scanner) worker(id int, taskChan <-chan FileTask, resultChan chan<- Fil
 		} else {
 			// File does not exist, create new
 			fileInfo = s.createFileInfo(fInfo, fPath, hash, fileType)
-			fileInfo.ID = uuid.New().String()
+			fileInfo.ID = utils.GenerateShortID()
 		}
 
 		// Send result to result channel
@@ -406,17 +389,30 @@ func (s *Scanner) worker(id int, taskChan <-chan FileTask, resultChan chan<- Fil
 	}
 }
 
+// 计算一批 FileInfo 的总大小（单位 MB）
+func calculateTotalSizeMB(fileInfos []models.FileInfo) float64 {
+	var totalSize int64
+	for _, fi := range fileInfos {
+		totalSize += fi.Mem() // 调用 FileInfo 的 Size 方法来获取大小
+	}
+	return float64(totalSize) / (1024 * 1024) // 转换为 MB
+}
+
 // 新增：收集 goroutine 处理函数，负责批量保存文件信息
 func (s *Scanner) collectResults(resultChan <-chan FileResult, wg *sync.WaitGroup) {
 	defer wg.Done()
 	s.logger.Info().Msg("Collector goroutine started")
 
-	const batchSize = 10 // 减少 batchSize，降低单次内存分配
+	const batchSize = 5000 // 减少 batchSize，降低单次内存分配
 	fileInfos := make([]models.FileInfo, 0, batchSize)
 	for result := range resultChan {
 		fileInfos = append(fileInfos, result.FileInfo)
 		if len(fileInfos) >= batchSize {
-			err := s.db.SaveFileInfos(toFileInfoPtrs(fileInfos))
+
+			totalSizeMB := calculateTotalSizeMB(fileInfos)
+			s.logger.Info().Float64("batch_total_size_mb", totalSizeMB).Int("batch_size", len(fileInfos)).Msg("准备插入文件信息批次")
+
+			err := s.db.InsertFiles(toFileInfoPtrs(fileInfos))
 			if err != nil {
 				s.logger.Error().Err(err).Int("batch_size", len(fileInfos)).Msg("Failed to save file info batch")
 			} else {
@@ -428,7 +424,7 @@ func (s *Scanner) collectResults(resultChan <-chan FileResult, wg *sync.WaitGrou
 	}
 
 	if len(fileInfos) > 0 {
-		err := s.db.SaveFileInfos(toFileInfoPtrs(fileInfos))
+		err := s.db.InsertFiles(toFileInfoPtrs(fileInfos))
 		if err != nil {
 			s.logger.Error().Err(err).Int("batch_size", len(fileInfos)).Msg("Failed to save remaining file info batch")
 		} else {
@@ -458,26 +454,12 @@ func (s *Scanner) CalculateStatistics() error {
 	totalFiles := 0
 	totalSize := int64(0)
 
-	// 分页查询，减少内存占用
-	const batchSize = 100
-	var offset int
-	for {
-		isDelete := false
-		batchFiles, err := s.db.FindFilesByQuery(db.Query{
-			IsDelete: &isDelete,
-			Limit:    batchSize,
-			Skip:     offset,
-		})
-		if err != nil {
-			s.logger.Error().Err(err).Msg("Failed to query files batch")
-			return fmt.Errorf("failed to query files batch: %v", err)
-		}
-		if len(batchFiles) == 0 {
-			break
-		}
-
-		// 处理当前批次
+	// 使用 IterateFiles 分批处理
+	err := s.db.IterateFiles(func(batchFiles []models.FileInfo) error {
 		for _, file := range batchFiles {
+			if file.IsDelete {
+				continue // 跳过已标记为删除的文件
+			}
 			typeStats[file.Type] = struct {
 				count int
 				size  int64
@@ -488,9 +470,11 @@ func (s *Scanner) CalculateStatistics() error {
 			totalFiles++
 			totalSize += file.Size
 		}
-
-		offset += batchSize
-		s.logger.Debug().Int("processed_files", offset).Msg("Processed batch for stats")
+		return nil
+	})
+	if err != nil {
+		s.logger.Error().Err(err).Msg("Failed to iterate files for statistics")
+		return fmt.Errorf("failed to iterate files: %v", err)
 	}
 	s.logger.Debug().Int("total_files", totalFiles).Msg("Retrieved files for stats")
 
@@ -531,7 +515,7 @@ func (s *Scanner) CalculateStatistics() error {
 		FileStat:     result,
 	}
 
-	err := s.db.SaveSystemInfo(&systemInfo)
+	err = s.db.SaveSystemInfo(&systemInfo)
 	if err != nil {
 		s.logger.Error().Err(err).Msg("Failed to save system info")
 		return fmt.Errorf("failed to save system info: %v", err)
@@ -545,8 +529,6 @@ func (s *Scanner) CalculateStatistics() error {
 }
 
 func (s *Scanner) createFileInfo(fileInfo fs.FileInfo, path string, hash string, fileType utils.FileType) models.FileInfo {
-	const largeFileThreshold = 10 * 1024 * 1024
-
 	// File is new or changed, proceed with processing
 	var preview models.Preview
 
@@ -554,7 +536,23 @@ func (s *Scanner) createFileInfo(fileInfo fs.FileInfo, path string, hash string,
 	// Calculate icon if it's an image
 	if fileType.IsImage() {
 
-		if fileInfo.Size() > largeFileThreshold {
+		// 检查文件大小或分辨率是否需要加锁
+		needsLock := fileInfo.Size() > config.LargeFileThreshold
+
+		// 检查图像分辨率
+		if !needsLock {
+			file, err := os.Open(path)
+			if err == nil {
+				defer file.Close()
+				cfg, _, err := image.DecodeConfig(file)
+				if err == nil && cfg.Width*cfg.Height > config.MaxPixelCount {
+					needsLock = true
+				}
+			}
+		}
+
+		// 如果需要，进入锁状态
+		if needsLock {
 			s.largeImageSem.Lock()
 			defer s.largeImageSem.Unlock()
 		}
@@ -562,19 +560,26 @@ func (s *Scanner) createFileInfo(fileInfo fs.FileInfo, path string, hash string,
 		imageH, previewData, err := utils.GetImageHash(path)
 		if err != nil {
 			s.logger.Error().Err(err).Msg(fmt.Sprintf("%s Failed to generate image preview", path))
-			return models.FileInfo{}
+		} else {
+			preview.Data = previewData
+			preview.Type = "image"
+			_ = preview.Compress()
+
+			imageHash = imageH
+
+			previewData = nil
+			runtime.GC()
 		}
-		preview.Data = previewData
-		preview.Type = "image"
-		imageHash = imageH
-		previewData = nil
-		runtime.GC()
+
 	} else {
 		p, err := s.previewer.GeneratePreview(path)
 		if err != nil {
-			s.logger.Error().Err(err).Msg(fmt.Sprintf("%s Failed to generate preview", path))
-			return models.FileInfo{}
+			s.logger.Error().
+				Str("error", fmt.Sprintf("%.100s", err.Error())).
+				Msg(fmt.Sprintf("%s Failed to generate preview: %.50s", path, err.Error()))
+
 		}
+		_ = p.Compress()
 		preview = p
 	}
 

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"goclean/api"
 	"goclean/log"
+	_ "net/http/pprof"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -20,6 +21,12 @@ const (
 )
 
 func main() {
+
+	//go func() {
+	//	http.ListenAndServe("localhost:6060", nil)
+	//}()
+	//mem.StartMemoryMonitor(100*1024*1024, 1*time.Second, 512*1024, 3)
+
 	runtime.GOMAXPROCS(runtime.NumCPU())
 
 	// 定义命令行参数

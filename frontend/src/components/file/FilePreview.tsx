@@ -1,7 +1,12 @@
-import { File, Video } from "lucide-react";
-import { formatFileSize } from "@/pages/untils/utils.tsx";
-import { FileInfo } from "@/types/file.ts";
-import { useState, useEffect } from "react";
+import {File, Video} from "lucide-react";
+import {formatFileSize} from "@/pages/untils/utils.tsx";
+import {FileInfo} from "@/types/file.ts";
+import {useState, useEffect} from "react";
+import {ZSTDDecoder} from 'zstddec';
+
+
+const decoder = new ZSTDDecoder();
+let isDecoderInitialized = false;
 
 interface FilePreviewProps {
     file: FileInfo;
@@ -20,47 +25,79 @@ export function FilePreview({
     const [previewType, setPreviewType] = useState<"image" | "text" | null>(null);
     const [error, setError] = useState<boolean>(false);
 
+    // 修改 useEffect 中的数据处理逻辑
     useEffect(() => {
-        setError(false);
-        setPreviewContent(null);
-        setPreviewType(null);
+        let isMounted = true;
 
-        if (!file.preview) {
-            setError(true);
-            return;
-        }
-
-        try {
-            const { type, data } = file.preview;
-
-            if (type.startsWith("image")) {
-                if (!data) {
-                    throw new Error("Invalid image content");
-                }
-                const base64Prefix = `data:${type};base64,`;
-                const imageSrc = base64Prefix + data;
-                setPreviewContent(imageSrc);
-                setPreviewType("image");
-            } else if (type.startsWith("text")) {
-                // 将 Base64 解码为字节数组
-                const binaryString = atob(data);
-                const bytes = new Uint8Array(binaryString.length);
-                for (let i = 0; i < binaryString.length; i++) {
-                    bytes[i] = binaryString.charCodeAt(i);
-                }
-                // 使用 TextDecoder 解码为 UTF-8 字符串
-                const text = new TextDecoder("utf-8").decode(bytes);
-                setPreviewContent(text || "");
-                setPreviewType("text");
-            } else {
-                throw new Error("Unsupported preview type");
-            }
-        } catch (err) {
-            console.error("Preview load failed:", err);
-            setError(true);
+        const processPreviewData = async () => {
+            setError(false);
             setPreviewContent(null);
             setPreviewType(null);
-        }
+
+            if (!file.preview) {
+                setError(true);
+                return;
+            }
+
+            try {
+                // 初始化解码器（只需一次）
+                if (!isDecoderInitialized) {
+                    await decoder.init();
+                    isDecoderInitialized = true;
+                }
+
+                const { type, data } = file.preview;
+
+                // Base64 解码获取压缩数据
+                const compressedData = atob(data);
+                const compressedArray = new Uint8Array(compressedData.length);
+                for (let i = 0; i < compressedData.length; i++) {
+                    compressedArray[i] = compressedData.charCodeAt(i);
+                }
+
+                // ZSTD 解压数据
+                const decompressed = decoder.decode(compressedArray);
+
+                if (type.startsWith("image")) {
+                    // 将解压后的二进制数据转为 Base64
+                    const binaryString = Array.from(decompressed)
+                        .map(byte => String.fromCharCode(byte))
+                        .join("");
+                    const imageBase64 = btoa(binaryString);
+                    const imageSrc = `data:${type};base64,${imageBase64}`;
+
+                    console.log(file.id, imageSrc);
+
+                    if (isMounted) {
+                        setPreviewContent(imageSrc);
+                        setPreviewType("image");
+                    }
+                } else if (type.startsWith("text")) {
+                    // 直接解码解压后的二进制数据
+                    const text = new TextDecoder("utf-8").decode(decompressed);
+
+                    if (isMounted) {
+                        setPreviewContent(text || "");
+                        setPreviewType("text");
+                    }
+                } else {
+                    throw new Error("Unsupported preview type");
+                }
+            } catch (err) {
+                console.error("Preview load failed:", err);
+                if (isMounted) {
+                    setError(true);
+                    setPreviewContent(null);
+                    setPreviewType(null);
+                }
+            }
+        };
+
+        processPreviewData();
+
+        return () => {
+            isMounted = false;
+        };
     }, [file.preview]);
 
     const renderPreview = () => {
@@ -69,16 +106,16 @@ export function FilePreview({
             return (
                 <div className="relative w-full h-full flex flex-col items-center justify-center bg-gray-100">
                     {isSelected && (
-                        <div className="absolute inset-0 bg-white/50 backdrop-blur-[1px] z-25" />
+                        <div className="absolute inset-0 bg-white/50 backdrop-blur-[1px] z-25"/>
                     )}
-                    <Icon className="w-12 h-12 text-gray-400 relative z-20" />
+                    <Icon className="w-12 h-12 text-gray-400 relative z-20"/>
                     <span className="text-sm font-medium text-gray-400 tracking-tight relative z-20">
                         {file.type}
                     </span>
                     {isSelected && (
                         <div
                             className="absolute top-2 right-2 p-1 bg-white/50 rounded-full z-30"
-                            style={{ backdropFilter: "blur(8px)" }}
+                            style={{backdropFilter: "blur(8px)"}}
                         >
                             <button
                                 onClick={(e) => {
@@ -86,8 +123,10 @@ export function FilePreview({
                                     onToggleSelection();
                                 }}
                             >
-                                <svg className="w-4 h-4 text-red-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+                                <svg className="w-4 h-4 text-red-500" fill="none" stroke="currentColor"
+                                     viewBox="0 0 24 24">
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
+                                          d="M5 13l4 4L19 7"/>
                                 </svg>
                             </button>
                         </div>
@@ -97,7 +136,7 @@ export function FilePreview({
         } else if (previewType === "image") {
             return (
                 <div className="relative w-full h-full">
-                    {isSelected && <div className="absolute inset-0 bg-white/50 backdrop-blur-[1px] z-25" />}
+                    {isSelected && <div className="absolute inset-0 bg-white/50 backdrop-blur-[1px] z-25"/>}
                     <img
                         src={previewContent ?? ""}
                         className="w-full h-full object-cover relative z-20"
@@ -105,7 +144,7 @@ export function FilePreview({
                     />
                     <button
                         className="absolute top-2 right-2 p-1 bg-white/50 rounded-full hover:bg-white/70 transition-colors z-30"
-                        style={{ backdropFilter: "blur(8px)" }}
+                        style={{backdropFilter: "blur(8px)"}}
                         onClick={(e) => {
                             e.stopPropagation();
                             if (isSelected) {
@@ -117,10 +156,11 @@ export function FilePreview({
                     >
                         {isSelected ? (
                             <svg className="w-4 h-4 text-red-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7"/>
                             </svg>
                         ) : (
-                            <svg className="w-4 h-4 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <svg className="w-4 h-4 text-gray-600" fill="none" stroke="currentColor"
+                                 viewBox="0 0 24 24">
                                 <path
                                     strokeLinecap="round"
                                     strokeLinejoin="round"
@@ -135,7 +175,7 @@ export function FilePreview({
         } else if (previewType === "text") {
             return (
                 <div className="relative w-full h-full">
-                    {isSelected && <div className="absolute inset-0 bg-white/50 backdrop-blur-[1px] z-25" />}
+                    {isSelected && <div className="absolute inset-0 bg-white/50 backdrop-blur-[1px] z-25"/>}
                     <div className="w-full h-full flex items-center justify-center bg-gray-100 relative z-20">
                         <pre className="text-xs text-gray-600 whitespace-pre-wrap overflow-hidden max-h-full font-mono">
                             {previewContent || ""}
@@ -143,7 +183,7 @@ export function FilePreview({
                     </div>
                     <button
                         className="absolute top-2 right-2 p-1 bg-white/50 rounded-full hover:bg-white/70 transition-colors z-30"
-                        style={{ backdropFilter: "blur(8px)" }}
+                        style={{backdropFilter: "blur(8px)"}}
                         onClick={(e) => {
                             e.stopPropagation();
                             if (isSelected) {
@@ -155,10 +195,11 @@ export function FilePreview({
                     >
                         {isSelected ? (
                             <svg className="w-4 h-4 text-red-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7"/>
                             </svg>
                         ) : (
-                            <svg className="w-4 h-4 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <svg className="w-4 h-4 text-gray-600" fill="none" stroke="currentColor"
+                                 viewBox="0 0 24 24">
                                 <path
                                     strokeLinecap="round"
                                     strokeLinejoin="round"

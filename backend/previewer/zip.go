@@ -3,13 +3,14 @@ package previewer
 import (
 	"archive/tar"
 	"archive/zip"
+	"bytes"
 	"compress/gzip"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"github.com/nwaples/rardecode"
@@ -17,10 +18,12 @@ import (
 	"golang.org/x/text/encoding/simplifiedchinese"
 )
 
-// 最大条目数和最大深度限制
+// 限制参数
 const (
-	MaxEntries = 10000 // 最大条目数限制
-	MaxDepth   = 100   // 最大深度限制
+	MaxEntries     = 500  // 最大条目数限制
+	MaxDepth       = 10   // 最大深度限制
+	MaxLineLength  = 256  // 单行最大长度
+	InitialBufSize = 1024 // 初始缓冲区大小
 )
 
 // Node 表示文件树中的一个节点（文件或目录）
@@ -29,50 +32,55 @@ type Node struct {
 	Children []*Node
 }
 
+// 内存池用于路径分割
+var pathPool = sync.Pool{
+	New: func() interface{} {
+		return make([]string, 0, 16)
+	},
+}
+
 // decodeFileName 尝试将文件名从GBK或UTF-8解码为UTF-8
 func decodeFileName(name string) string {
-	// 检查是否为有效UTF-8
 	if utf8.ValidString(name) {
 		return name
 	}
-	// 尝试将GBK转换为UTF-8
 	decoder := simplifiedchinese.GBK.NewDecoder()
 	utf8Name, err := decoder.String(name)
 	if err == nil && utf8.ValidString(utf8Name) {
 		return utf8Name
 	}
-	// 如果GBK解码失败，返回原始名称（避免丢失信息）
 	return name
 }
 
+// getPathParts 从池中获取并分割路径
+func getPathParts(path string) []string {
+	parts := pathPool.Get().([]string)
+	parts = parts[:0]
+	for _, p := range strings.Split(filepath.ToSlash(path), "/") {
+		if p != "" {
+			parts = append(parts, decodeFileName(p))
+		}
+	}
+	return parts
+}
+
+// putPathParts 将路径放回池中
+func putPathParts(parts []string) {
+	pathPool.Put(parts)
+}
+
 // addPath 向树中添加文件路径
-func (n *Node) addPath(path string, entryCount *int, depth int) bool {
-	// 检查最大条目数限制
-	if *entryCount >= MaxEntries {
+func (n *Node) addPath(parts []string, entryCount *int, depth int) bool {
+	if *entryCount >= MaxEntries || depth >= MaxDepth {
 		return false
 	}
 
-	// 检查最大深度限制
-	if depth >= MaxDepth {
-		return false
-	}
-
-	// 解码路径中的每个部分
-	parts := strings.Split(filepath.ToSlash(path), "/")
 	current := n
 	for i, part := range parts {
-		if part == "" {
-			continue
-		}
-		// 检查当前深度
-		currentDepth := depth + i
-		if currentDepth >= MaxDepth {
+		if depth+i >= MaxDepth {
 			return false
 		}
 
-		// 解码文件名
-		part = decodeFileName(part)
-		// 查找是否已有子节点
 		var next *Node
 		for _, child := range current.Children {
 			if child.Name == part {
@@ -80,8 +88,11 @@ func (n *Node) addPath(path string, entryCount *int, depth int) bool {
 				break
 			}
 		}
-		// 如果没有，创建新节点
+
 		if next == nil {
+			if *entryCount >= MaxEntries {
+				return false
+			}
 			next = &Node{Name: part}
 			current.Children = append(current.Children, next)
 			*entryCount++
@@ -91,35 +102,71 @@ func (n *Node) addPath(path string, entryCount *int, depth int) bool {
 	return true
 }
 
-// formatTree 将树形结构格式化为字符串
-func (n *Node) formatTree(prefix string, isLast bool) string {
-	var builder strings.Builder
-
-	// 写入当前节点
-	connector := "├── "
-	if isLast {
-		connector = "└── "
+// formatTree 流式格式化树形结构
+func (n *Node) formatTree(w io.Writer) error {
+	type stackEntry struct {
+		node     *Node
+		prefix   string
+		isLast   bool
+		childIdx int
 	}
-	builder.WriteString(prefix)
-	builder.WriteString(connector)
-	builder.WriteString(n.Name)
-	builder.WriteString("\n")
 
-	// 按名称排序子节点
-	sort.Slice(n.Children, func(i, j int) bool {
-		return n.Children[i].Name < n.Children[j].Name
+	// 写入根节点
+	if _, err := fmt.Fprintf(w, "%s\n", n.Name); err != nil {
+		return err
+	}
+
+	if len(n.Children) == 0 {
+		return nil
+	}
+
+	// 初始化栈
+	stack := make([]stackEntry, 0, 32)
+	stack = append(stack, stackEntry{
+		node:     n,
+		prefix:   "",
+		isLast:   true,
+		childIdx: 0,
 	})
 
-	// 递归格式化子节点
-	newPrefix := prefix + "│   "
-	if isLast {
-		newPrefix = prefix + "    "
-	}
-	for i, child := range n.Children {
-		builder.WriteString(child.formatTree(newPrefix, i == len(n.Children)-1))
-	}
+	for len(stack) > 0 {
+		top := &stack[len(stack)-1]
 
-	return builder.String()
+		if top.childIdx < len(top.node.Children) {
+			child := top.node.Children[top.childIdx]
+			isChildLast := top.childIdx == len(top.node.Children)-1
+
+			// 构建前缀
+			newPrefix := top.prefix + "│   "
+			if top.isLast {
+				newPrefix = top.prefix + "    "
+			}
+
+			// 写入行
+			connector := "├── "
+			if isChildLast {
+				connector = "└── "
+			}
+			if _, err := fmt.Fprintf(w, "%s%s%s\n", newPrefix, connector, child.Name); err != nil {
+				return err
+			}
+
+			top.childIdx++
+
+			// 如果有子节点则压栈
+			if len(child.Children) > 0 {
+				stack = append(stack, stackEntry{
+					node:     child,
+					prefix:   newPrefix,
+					isLast:   isChildLast,
+					childIdx: 0,
+				})
+			}
+		} else {
+			stack = stack[:len(stack)-1]
+		}
+	}
+	return nil
 }
 
 // readZipDir 读取ZIP文件的目录
@@ -128,6 +175,7 @@ func readZipDir(file *os.File) (*Node, error) {
 	if err != nil {
 		return nil, fmt.Errorf("stat file: %w", err)
 	}
+
 	reader, err := zip.NewReader(file, fileInfo.Size())
 	if err != nil {
 		return nil, fmt.Errorf("open zip: %w", err)
@@ -135,13 +183,15 @@ func readZipDir(file *os.File) (*Node, error) {
 
 	root := &Node{Name: filepath.Base(file.Name())}
 	entryCount := 0
+
 	for _, f := range reader.File {
-		if !root.addPath(f.Name, &entryCount, 0) {
-			// 如果达到限制，添加一个提示节点
-			if entryCount >= MaxEntries {
-				root.addPath("... (达到最大条目数限制)", &entryCount, 0)
-				break
-			}
+		parts := getPathParts(f.Name)
+		added := root.addPath(parts, &entryCount, 0)
+		putPathParts(parts)
+
+		if !added && entryCount >= MaxEntries {
+			root.addPath([]string{"..."}, &entryCount, 0)
+			break
 		}
 	}
 	return root, nil
@@ -156,6 +206,7 @@ func readRarDir(file *os.File) (*Node, error) {
 
 	root := &Node{Name: filepath.Base(file.Name())}
 	entryCount := 0
+
 	for {
 		header, err := reader.Next()
 		if err == io.EOF {
@@ -164,12 +215,14 @@ func readRarDir(file *os.File) (*Node, error) {
 		if err != nil {
 			return nil, fmt.Errorf("read rar entry: %w", err)
 		}
-		if !root.addPath(header.Name, &entryCount, 0) {
-			// 如果达到限制，添加一个提示节点
-			if entryCount >= MaxEntries {
-				root.addPath("... (达到最大条目数限制)", &entryCount, 0)
-				break
-			}
+
+		parts := getPathParts(header.Name)
+		added := root.addPath(parts, &entryCount, 0)
+		putPathParts(parts)
+
+		if !added && entryCount >= MaxEntries {
+			root.addPath([]string{"..."}, &entryCount, 0)
+			break
 		}
 	}
 	return root, nil
@@ -182,10 +235,10 @@ func read7zDir(file *os.File) (*Node, error) {
 		return nil, fmt.Errorf("open 7z: %w", err)
 	}
 
-	// 假设7z内容是tar格式（常见做法）
 	tarReader := tar.NewReader(reader)
 	root := &Node{Name: filepath.Base(file.Name())}
 	entryCount := 0
+
 	for {
 		header, err := tarReader.Next()
 		if err == io.EOF {
@@ -194,12 +247,14 @@ func read7zDir(file *os.File) (*Node, error) {
 		if err != nil {
 			return nil, fmt.Errorf("read 7z tar entry: %w", err)
 		}
-		if !root.addPath(header.Name, &entryCount, 0) {
-			// 如果达到限制，添加一个提示节点
-			if entryCount >= MaxEntries {
-				root.addPath("... (达到最大条目数限制)", &entryCount, 0)
-				break
-			}
+
+		parts := getPathParts(header.Name)
+		added := root.addPath(parts, &entryCount, 0)
+		putPathParts(parts)
+
+		if !added && entryCount >= MaxEntries {
+			root.addPath([]string{"..."}, &entryCount, 0)
+			break
 		}
 	}
 	return root, nil
@@ -216,6 +271,7 @@ func readTarGzDir(file *os.File) (*Node, error) {
 	tarReader := tar.NewReader(gzReader)
 	root := &Node{Name: filepath.Base(file.Name())}
 	entryCount := 0
+
 	for {
 		header, err := tarReader.Next()
 		if err == io.EOF {
@@ -224,12 +280,14 @@ func readTarGzDir(file *os.File) (*Node, error) {
 		if err != nil {
 			return nil, fmt.Errorf("read tar entry: %w", err)
 		}
-		if !root.addPath(header.Name, &entryCount, 0) {
-			// 如果达到限制，添加一个提示节点
-			if entryCount >= MaxEntries {
-				root.addPath("... (达到最大条目数限制)", &entryCount, 0)
-				break
-			}
+
+		parts := getPathParts(header.Name)
+		added := root.addPath(parts, &entryCount, 0)
+		putPathParts(parts)
+
+		if !added && entryCount >= MaxEntries {
+			root.addPath([]string{"..."}, &entryCount, 0)
+			break
 		}
 	}
 	return root, nil
@@ -243,7 +301,6 @@ func readCompressedDir(filepath string, zType string) (string, error) {
 	}
 	defer file.Close()
 
-	// 根据文件扩展名选择解压方式
 	var root *Node
 	switch zType {
 	case "zip":
@@ -255,17 +312,17 @@ func readCompressedDir(filepath string, zType string) (string, error) {
 	case "gz", "tgz":
 		root, err = readTarGzDir(file)
 	default:
-		err = fmt.Errorf("unsupported file: %s", filepath)
+		return "", fmt.Errorf("unsupported file: %s", filepath)
 	}
 
 	if err != nil {
 		return "", err
 	}
 
-	// 构建树形结构字符串
-	var builder strings.Builder
-	builder.WriteString(root.Name)
-	builder.WriteString("\n")
-	builder.WriteString(root.formatTree("", true))
-	return builder.String(), nil
+	var buf bytes.Buffer
+	buf.Grow(InitialBufSize)
+	if err := root.formatTree(&buf); err != nil {
+		return "", err
+	}
+	return buf.String(), nil
 }

@@ -1,7 +1,6 @@
 package api
 
 import (
-	"bytes"
 	"embed"
 	"encoding/base64"
 	"fmt"
@@ -9,7 +8,6 @@ import (
 	"goclean/cleaner"
 	"goclean/config"
 	"goclean/log"
-	"image/jpeg"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -226,14 +224,14 @@ func (a *API) getClearPreviewByID(c fiber.Ctx) error {
 
 	fileID := c.Params("fileID")
 	if fileID == "" {
-		log.Error().Msg("No file ID provided for clear preview")
+		log.Error().Msg("No file ID provided")
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
 			"error": "File ID is required",
 		})
 	}
 
-	// Generate clear preview using cleaner
-	img, err := a.cleaner.GeneratePreviewByID(fileID)
+	// 使用 cleaner 获取预览图像的字节数据
+	imgBytes, err := a.cleaner.GeneratePreviewByID(fileID)
 	if err != nil {
 		log.Error().Err(err).Str("file_id", fileID).Msg("Failed to generate clear preview")
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
@@ -241,25 +239,10 @@ func (a *API) getClearPreviewByID(c fiber.Ctx) error {
 		})
 	}
 
-	// Encode image to JPEG with high quality
-	var buf bytes.Buffer
-	err = jpeg.Encode(&buf, img, &jpeg.Options{Quality: 100}) // 设置 Quality 为 90
-	if err != nil {
-		log.Error().Err(err).Str("file_id", fileID).Msg("Failed to encode preview image")
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
-			"error": "Failed to encode preview image",
-		})
-	}
-
-	// Convert to base64
-	base64Content := base64.StdEncoding.EncodeToString(buf.Bytes())
-
+	// 设置响应头并返回二进制图像数据
+	c.Set("Content-Type", "image/jpeg")
 	log.Info().Str("file_id", fileID).Msg("Returning clear image preview")
-	return c.JSON(fiber.Map{
-		"type":        "image",
-		"contentType": "image/jpeg",
-		"content":     base64Content,
-	})
+	return c.Send(imgBytes)
 }
 
 // getScanStatus 获取当前扫描进度

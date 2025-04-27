@@ -6,6 +6,13 @@ const (
 	GocleanPath       = "./goc"
 )
 
+// Scanner Settings
+const (
+	// 最大像素数
+	MaxPixelCount      = 4000 * 3000
+	LargeFileThreshold = 10 * 1024 * 1024
+)
+
 // Logger Settings
 const (
 	LoggerFileName = "log.log"
@@ -21,12 +28,12 @@ const (
 const (
 	InitJPEGQuality  = 85
 	ClearPreviewSize = 1080
-	MaxFileSize      = 100 * 1024 // 100KB
+	MaxFileSize      = 15 * 1024 * 1024 // 100KB
 )
 
 // Previewer
 const (
-	PreviewSize  = 256 // 预览图片尺寸
-	JPEGQuality  = 75  // JPEG压缩质量
+	PreviewSize  = 128 // 预览图片尺寸
+	JPEGQuality  = 80  // JPEG压缩质量
 	MaxTextLines = 100 // 最大读取行数
 )
