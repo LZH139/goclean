@@ -32,7 +32,7 @@ func tryConvertPage(pdfPath, page string) (image.Image, error) {
 	defer cancel()
 
 	// Execute pdftoppm command with streaming output
-	cmd := exec.CommandContext(ctx, "pdftoppm", "-f", page, "-l", page, "-jpeg", "-singlefile", pdfPath)
+	cmd := exec.CommandContext(ctx, "pdftoppm", "-f", page, "-l", page, "-jpeg", "-r", "72", "-jpegopt", "quality=50", "-singlefile", pdfPath)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to create stdout pipe")

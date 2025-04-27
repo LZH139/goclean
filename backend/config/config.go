@@ -8,9 +8,15 @@ const (
 
 // Scanner Settings
 const (
-	// 最大像素数
-	MaxPixelCount      = 4000 * 3000
-	LargeFileThreshold = 10 * 1024 * 1024
+	// 单线程处理像素数
+	LargePixelCount = 4000 * 3000
+	// 最大可处理像素
+	MaxPixelCount = 6000 * 8000
+
+	// 单线程处理文件限度
+	LargePicThreshold = 10 * 1024 * 1024
+	// 最大可处理文件
+	MaxPicThreshold = 20 * 1024 * 1024
 )
 
 // Logger Settings

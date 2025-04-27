@@ -10,7 +10,6 @@ import (
 	"goclean/models"
 	"goclean/previewer"
 	"goclean/utils"
-	"image"
 	"io/fs"
 	"math"
 	"os"
@@ -409,8 +408,8 @@ func (s *Scanner) collectResults(resultChan <-chan FileResult, wg *sync.WaitGrou
 		fileInfos = append(fileInfos, result.FileInfo)
 		if len(fileInfos) >= batchSize {
 
-			totalSizeMB := calculateTotalSizeMB(fileInfos)
-			s.logger.Info().Float64("batch_total_size_mb", totalSizeMB).Int("batch_size", len(fileInfos)).Msg("准备插入文件信息批次")
+			//totalSizeMB := calculateTotalSizeMB(fileInfos)
+			//s.logger.Info().Float64("batch_total_size_mb", totalSizeMB).Int("batch_size", len(fileInfos)).Msg("准备插入文件信息批次")
 
 			err := s.db.InsertFiles(toFileInfoPtrs(fileInfos))
 			if err != nil {
@@ -529,47 +528,54 @@ func (s *Scanner) CalculateStatistics() error {
 }
 
 func (s *Scanner) createFileInfo(fileInfo fs.FileInfo, path string, hash string, fileType utils.FileType) models.FileInfo {
-	// File is new or changed, proceed with processing
-	var preview models.Preview
 
-	imageHash := uint64(0)
-	// Calculate icon if it's an image
+	defer runtime.GC()
+
+	fileInfoModel := models.FileInfo{
+		Name:    fileInfo.Name(),
+		Path:    path,
+		ModTime: fileInfo.ModTime(),
+		Size:    fileInfo.Size(),
+		Type:    fileType.String(),
+		Hash:    hash,
+		Icon:    0,
+		Preview: models.Preview{
+			Type: "",
+			Data: nil,
+		},
+		IsDelete: false,
+	}
+
 	if fileType.IsImage() {
-
-		// 检查文件大小或分辨率是否需要加锁
-		needsLock := fileInfo.Size() > config.LargeFileThreshold
-
-		// 检查图像分辨率
-		if !needsLock {
-			file, err := os.Open(path)
-			if err == nil {
-				defer file.Close()
-				cfg, _, err := image.DecodeConfig(file)
-				if err == nil && cfg.Width*cfg.Height > config.MaxPixelCount {
-					needsLock = true
-				}
-			}
+		pixelCount, err := utils.GetImagePixel(path)
+		if err != nil {
+			s.logger.Error().Err(err).Msgf("Failed to get pixel for %s", path)
 		}
 
-		// 如果需要，进入锁状态
+		if fileInfo.Size() >= config.MaxPicThreshold || pixelCount >= config.MaxPixelCount {
+			return fileInfoModel
+		}
+
+		needsLock := fileInfo.Size() > config.LargePicThreshold || pixelCount > config.LargePixelCount
+
+		// 加锁处理大图
 		if needsLock {
 			s.largeImageSem.Lock()
 			defer s.largeImageSem.Unlock()
 		}
 
-		imageH, previewData, err := utils.GetImageHash(path)
+		imageHash, previewData, err := utils.GetImageHash(path)
 		if err != nil {
-			s.logger.Error().Err(err).Msg(fmt.Sprintf("%s Failed to generate image preview", path))
-		} else {
-			preview.Data = previewData
-			preview.Type = "image"
-			_ = preview.Compress()
-
-			imageHash = imageH
-
-			previewData = nil
-			runtime.GC()
+			s.logger.Error().Err(err).Msgf("Failed to generate image preview for %s", path)
+			return fileInfoModel
 		}
+
+		fileInfoModel.Preview = models.Preview{
+			Data: previewData,
+			Type: "image",
+		}
+		_ = fileInfoModel.Preview.Compress()
+		fileInfoModel.Icon = imageHash
 
 	} else {
 		p, err := s.previewer.GeneratePreview(path)
@@ -580,19 +586,9 @@ func (s *Scanner) createFileInfo(fileInfo fs.FileInfo, path string, hash string,
 
 		}
 		_ = p.Compress()
-		preview = p
+		fileInfoModel.Preview = p
+
 	}
 
-	// Create or update FileInfo model
-	return models.FileInfo{
-		Name:     fileInfo.Name(),
-		Path:     path,
-		ModTime:  fileInfo.ModTime(),
-		Size:     fileInfo.Size(),
-		Type:     fileType.String(),
-		Hash:     hash,
-		Icon:     imageHash,
-		Preview:  preview,
-		IsDelete: false,
-	}
+	return fileInfoModel
 }

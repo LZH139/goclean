@@ -6,6 +6,7 @@ import (
 	"github.com/disintegration/imaging"
 	"github.com/pkg/errors"
 	"goclean/config"
+	"image"
 	"image/jpeg"
 	"os"
 	"runtime"
@@ -73,4 +74,14 @@ func GetImageHash(path string) (hash uint64, preview []byte, err error) {
 	runtime.GC() // Suggest garbage collection
 
 	return phash, preview, nil
+}
+
+func GetImagePixel(path string) (int64, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return 0, err
+	}
+	defer file.Close()
+	cfg, _, err := image.DecodeConfig(file)
+	return int64(cfg.Width * cfg.Height), err
 }
