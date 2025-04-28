@@ -1,6 +1,6 @@
 import {useState, useEffect, useRef} from "react";
 import {animate, stagger} from "framer-motion";
-import {Card, CardHeader, CardTitle, CardContent} from "@/components/ui/card";
+import {Card, CardContent} from "@/components/ui/card";
 import ActionsCard from "./ActionsCard";
 import "./Overview.css";
 import {Graph} from "@/types/graph.ts";
@@ -109,57 +109,46 @@ export default function OverviewPage() {
                 <h1 className="text-3xl font-bold mb-6">
                     <span className="wavy">GoC</span>lean
                 </h1>
-                <style>{`
-          .wavy-container {
-            display: flex;
-            justify-content: flex-start;
-            align-items: center;
-            width: 100%;
-            visibility: hidden;
-          }
-
-          .split-char {
-            will-change: transform;
-            display: inline-block;
-          }
-        `}</style>
             </div>
             <div className="flex flex-col md:flex-row gap-6">
                 <Card className="w-full md:w-[70%]">
-                    <CardHeader
-                        className="flex flex-col space-y-2 sm:flex-row sm:items-center sm:justify-between -mt-2.5"
-                    >
-                        <CardTitle className="text-lg">File Distribution</CardTitle>
-                        <div className="text-sm text-gray-600">
-                            {!isLoading && !errorState.isError && fileData ? (
-                                <>
-                                    <span className="mr-4">{fileData.files} files</span>
-                                    <span>{formatFileSize(fileData.sizeInBytes)}</span>
-                                </>
-                            ) : (
-                                <span className="opacity-0">Placeholder</span>
-                            )}
+                    {/* Position relative on the card to establish a positioning context */}
+                    <div className="relative w-full h-full">
+                        {/* Floating header with absolute positioning */}
+                        <div className="absolute left-4 right-4 z-10 -mt-3">
+                            <div className="text-sm text-gray-600 flex">
+                                {!isLoading && !errorState.isError && fileData ? (
+                                    <>
+                                        <span className="mr-4">{fileData.files} files</span>
+                                        <span>{formatFileSize(fileData.sizeInBytes)}</span>
+                                    </>
+                                ) : (
+                                    <span className="opacity-0">Placeholder</span>
+                                )}
+                            </div>
                         </div>
-                    </CardHeader>
-                    <CardContent>
-                        <div className="h-[600px] w-full flex justify-center items-center">
-                            {isLoading ? (
-                                <div className="flex items-center justify-center h-full">
-                                    <p className="text-gray-500">Loading...</p>
-                                </div>
-                            ) : errorState.isError ? (
-                                <div className="flex items-center justify-center h-full">
-                                    <p className="text-red-500 font-medium">{errorState.message}</p>
-                                </div>
-                            ) : !fileData ? (
-                                <div className="flex items-center justify-center h-full">
-                                    <p className="text-gray-500">Please Scan</p>
-                                </div>
-                            ) : (
-                                <CustomPieChart data={fileData.fileTypePieData}/>
-                            )}
-                        </div>
-                    </CardContent>
+
+                        {/* Content with full height to center the pie chart */}
+                        <CardContent className="p-0 h-full">
+                            <div className="h-[600px] w-full flex justify-center items-center">
+                                {isLoading ? (
+                                    <div className="flex items-center justify-center h-full">
+                                        <p className="text-gray-500">Loading...</p>
+                                    </div>
+                                ) : errorState.isError ? (
+                                    <div className="flex items-center justify-center h-full">
+                                        <p className="text-red-500 font-medium">{errorState.message}</p>
+                                    </div>
+                                ) : !fileData ? (
+                                    <div className="flex items-center justify-center h-full">
+                                        <p className="text-gray-500">Please Scan</p>
+                                    </div>
+                                ) : (
+                                    <CustomPieChart data={fileData.fileTypePieData}/>
+                                )}
+                            </div>
+                        </CardContent>
+                    </div>
                 </Card>
                 <ActionsCard/>
             </div>

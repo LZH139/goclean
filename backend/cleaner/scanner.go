@@ -199,11 +199,11 @@ func (s *Scanner) Scan() error {
 	// Track which files we've seen during this scan
 	bloomFilter := bloom.NewWithEstimates(uint(totalFiles), 0.01)
 
-	taskChan := make(chan FileTask, 4)     // 任务管道，容量 1000
-	resultChan := make(chan FileResult, 4) // 结果管道，容量 1000
-	var scanWg sync.WaitGroup              // 用于等待主扫描 goroutine
-	var workerWg sync.WaitGroup            // 用于等待工作 goroutine
-	var collectWg sync.WaitGroup           // 用于等待收集 goroutine
+	taskChan := make(chan FileTask, 10)     // 任务管道，容量 1000
+	resultChan := make(chan FileResult, 10) // 结果管道，容量 1000
+	var scanWg sync.WaitGroup               // 用于等待主扫描 goroutine
+	var workerWg sync.WaitGroup             // 用于等待工作 goroutine
+	var collectWg sync.WaitGroup            // 用于等待收集 goroutine
 
 	scanWg.Add(1)
 	go func() {

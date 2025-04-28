@@ -1,5 +1,5 @@
 import {Button} from "@/components/ui/button";
-import {Card, CardContent, CardHeader, CardTitle} from "@/components/ui/card";
+import {Card, CardContent} from "@/components/ui/card";
 import {Copy, FileSearch, FileImage, HardDrive, Trash} from "lucide-react";
 import {useNavigate} from "react-router-dom";
 import useScanStateStore from "../../stores/scanStore";
@@ -112,9 +112,6 @@ const ActionsCard: React.FC = () => {
 
     return (
         <Card className="w-full md:w-[30%]">
-            <CardHeader>
-                <CardTitle>Actions</CardTitle>
-            </CardHeader>
             <CardContent className="flex flex-col gap-4">
                 <Button
                     className="w-full flex items-center justify-between gap-2 h-12 relative overflow-hidden transition-colors"
