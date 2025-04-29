@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"github.com/pkg/errors"
 	"github.com/vmihailenco/msgpack/v5"
+	"goclean/utils"
 	"runtime"
 	"sync"
 	"sync/atomic"
@@ -25,7 +26,7 @@ const (
 	TB           = 1024 * GB
 	BatchSize    = 5000 // 优化为较小的批次，适合嵌入式
 	SimThreshold = 10   // 图像相似性阈值
-	IDLength     = 22   // 假设 ID 为 UUID，固定长度
+	IDLength     = 4    // 假设 ID 为 UUID，固定长度
 )
 
 var (
@@ -122,7 +123,7 @@ func (fdb *DB) InsertFiles(files []*models.FileInfo) error {
 			}
 
 			// 只存储主数据，不更新索引
-			if err := filesBucket.Put([]byte(f.ID), data); err != nil {
+			if err := filesBucket.Put(utils.Uint32ToBytes(f.ID), data); err != nil {
 				return err
 			}
 		}
@@ -137,9 +138,10 @@ func (fdb *DB) BuildAllIndexes() error {
 			// 对每个批次中的文件构建所有索引
 			for _, f := range batch {
 				// 更新索引（使用二进制格式）
-				if err := fdb.updateIndex(tx, "HashIndex", []byte(f.Hash), f.ID); err != nil {
+				if err := fdb.updateIndex(tx, "HashIndex", utils.Uint64ToBytes(f.Hash), f.ID); err != nil {
 					return err
 				}
+
 				if err := fdb.updateIndex(tx, "TypeIndex", []byte(f.Type), f.ID); err != nil {
 					return err
 				}
@@ -181,20 +183,25 @@ func (fdb *DB) BuildAllIndexes() error {
 }
 
 // updateIndex 更新索引，使用二进制存储
-func (fdb *DB) updateIndex(tx *bolt.Tx, bucketName string, keyPart []byte, id string) error {
+func (fdb *DB) updateIndex(tx *bolt.Tx, bucketName string, keyPart []byte, id uint32) error {
 	bucket := tx.Bucket([]byte(bucketName))
-	// 创建复合键: keyPart + id
-	compositeKey := make([]byte, len(keyPart)+len(id))
+	if bucket == nil {
+		return bolt.ErrBucketNotFound
+	}
+
+	idBytes := utils.Uint32ToBytes(id)
+	compositeKey := make([]byte, len(keyPart)+IDLength)
 	copy(compositeKey[:len(keyPart)], keyPart)
-	copy(compositeKey[len(keyPart):], id)
+	copy(compositeKey[len(keyPart):], idBytes)
 	return bucket.Put(compositeKey, nil) // 值存空或1字节标记
 }
 
-// deleteFromIndex 从指定索引中删除 ID
-func (fdb *DB) deleteFromIndex(bucket *bolt.Bucket, keyPart []byte, id string) error {
-	compositeKey := make([]byte, len(keyPart)+len(id))
+func (fdb *DB) deleteFromIndex(bucket *bolt.Bucket, keyPart []byte, id uint32) error {
+	idBytes := utils.Uint32ToBytes(id)
+	compositeKey := make([]byte, len(keyPart)+IDLength)
 	copy(compositeKey[:len(keyPart)], keyPart)
-	copy(compositeKey[len(keyPart):], id)
+	copy(compositeKey[len(keyPart):], idBytes)
+
 	return bucket.Delete(compositeKey)
 }
 
@@ -230,10 +237,10 @@ func (fdb *DB) FindFileByPath(path string) (*models.FileInfo, error) {
 		cursor := pathBucket.Cursor()
 		prefix := []byte(path)
 		k, _ := cursor.Seek(prefix)
-		if k == nil || !bytes.HasPrefix(k, prefix) || len(k) < len(path)+IDLength {
+		if k == nil || !bytes.HasPrefix(k, prefix) || len(k) != len(path)+IDLength {
 			return ErrPathNotFound
 		}
-		id := string(k[len(path):])
+		id := k[len(path):]
 		f, err := fdb.getFileByID(tx, id)
 		if err != nil {
 			return err
@@ -257,11 +264,11 @@ func (fdb *DB) FindDuplicateFilesByHash() (map[string][]models.FileInfo, error) 
 
 		for k, _ := cursor.First(); k != nil; k, _ = cursor.Next() {
 			// 提取 hash 和 id
-			if len(k) < IDLength {
+			if len(k) != 8+IDLength {
 				continue // 跳过无效键
 			}
 			hash := k[:len(k)-IDLength]
-			id := string(k[len(k)-IDLength:])
+			id := k[len(k)-IDLength:]
 
 			// 如果 hash 变了，检查上一个 hash 是否有重复
 			if currentHash != nil && !bytes.Equal(hash, currentHash) {
@@ -293,20 +300,19 @@ func (fdb *DB) FindDuplicateFilesByHash() (map[string][]models.FileInfo, error) 
 // FindSimilarFilesByIcon 按 Icon 查找相似文件
 func (fdb *DB) FindSimilarFilesByIcon() ([][]models.FileInfo, error) {
 	// 步骤1：收集所有非零图标哈希及其对应的文件ID
-	iconMap := make(map[uint64][]string)
+	iconMap := make(map[uint64][][]byte)
 	err := fdb.db.View(func(tx *bolt.Tx) error {
 		bucket := tx.Bucket([]byte("IconIndex"))
 		cursor := bucket.Cursor()
 		for k, _ := cursor.First(); k != nil; k, _ = cursor.Next() {
-			if len(k) < IDLength+8 { // 8字节 iconHash + IDLength
+			if len(k) != IDLength+8 { // 8字节 iconHash + IDLength
 				continue
 			}
 			iconHash := binary.BigEndian.Uint64(k[:8])
 			if iconHash == 0 {
 				continue
 			}
-			id := string(k[8:])
-			iconMap[iconHash] = append(iconMap[iconHash], id)
+			iconMap[iconHash] = append(iconMap[iconHash], k[8:])
 		}
 		return nil
 	})
@@ -430,7 +436,7 @@ func (fdb *DB) FindSimilarFilesByIcon() ([][]models.FileInfo, error) {
 		}
 
 		// 合并所有关联文件ID
-		var fileIDs []string
+		var fileIDs [][]byte
 		for _, h := range members {
 			fileIDs = append(fileIDs, iconMap[h]...)
 		}
@@ -475,10 +481,10 @@ func CompareImageHashes(hash1, hash2 uint64, threshold int) bool {
 }
 
 // FindFileByID 按 ID 查找文件
-func (fdb *DB) FindFileByID(id string) (*models.FileInfo, error) {
+func (fdb *DB) FindFileByID(id uint32) (*models.FileInfo, error) {
 	var file models.FileInfo
 	err := fdb.db.View(func(tx *bolt.Tx) error {
-		f, err := fdb.getFileByID(tx, id)
+		f, err := fdb.getFileByID(tx, utils.Uint32ToBytes(id))
 		if err != nil {
 			return err
 		}
@@ -489,9 +495,9 @@ func (fdb *DB) FindFileByID(id string) (*models.FileInfo, error) {
 }
 
 // getFileByID 从事务中获取文件
-func (fdb *DB) getFileByID(tx *bolt.Tx, id string) (*models.FileInfo, error) {
+func (fdb *DB) getFileByID(tx *bolt.Tx, id []byte) (*models.FileInfo, error) {
 	files := tx.Bucket([]byte("Files"))
-	data := files.Get([]byte(id))
+	data := files.Get(id)
 	if data == nil {
 		return nil, ErrFileNotFound
 	}
@@ -510,11 +516,10 @@ func (fdb *DB) FindDeletedFiles() ([]models.FileInfo, error) {
 		cursor := isDeleteBucket.Cursor()
 		prefix := []byte{1} // isDelete = 1
 		for k, _ := cursor.Seek(prefix); k != nil && bytes.HasPrefix(k, prefix); k, _ = cursor.Next() {
-			if len(k) < 1+IDLength {
+			if len(k) != 1+IDLength {
 				continue
 			}
-			id := string(k[1:])
-			file, err := fdb.getFileByID(tx, id)
+			file, err := fdb.getFileByID(tx, k[1:])
 			if err != nil {
 				return err
 			}
@@ -537,11 +542,10 @@ func (fdb *DB) FindLargeFilesBySize() (map[string][]models.FileInfo, error) {
 			prefix := []byte(group)
 			var files []models.FileInfo
 			for k, _ := cursor.Seek(prefix); k != nil && bytes.HasPrefix(k, prefix); k, _ = cursor.Next() {
-				if len(k) < len(group)+IDLength {
+				if len(k) != len(group)+IDLength {
 					continue
 				}
-				id := string(k[len(group):])
-				file, err := fdb.getFileByID(tx, id)
+				file, err := fdb.getFileByID(tx, k[len(group):])
 				if err != nil {
 					return err
 				}
@@ -564,10 +568,10 @@ func (fdb *DB) FindFilesByType(fileType string) ([]models.FileInfo, error) {
 		cursor := typeBucket.Cursor()
 		prefix := []byte(fileType)
 		for k, _ := cursor.Seek(prefix); k != nil && bytes.HasPrefix(k, prefix); k, _ = cursor.Next() {
-			if len(k) < len(fileType)+IDLength {
+			if len(k) != len(fileType)+IDLength {
 				continue
 			}
-			id := string(k[len(fileType):])
+			id := k[len(fileType):]
 			file, err := fdb.getFileByID(tx, id)
 			if err != nil {
 				return err
@@ -611,9 +615,9 @@ func (fdb *DB) IterateFiles(batchHandler func([]models.FileInfo) error) error {
 }
 
 // DeleteFileInfos 批量删除文件信息
-func (fdb *DB) DeleteFileInfos(ids []string) error {
+func (fdb *DB) DeleteFileInfos(ids []uint32) error {
 	// 去重 ID 列表
-	idSet := make(map[string]struct{}, len(ids))
+	idSet := make(map[uint32]struct{}, len(ids))
 	for _, id := range ids {
 		idSet[id] = struct{}{}
 	}
@@ -631,7 +635,8 @@ func (fdb *DB) DeleteFileInfos(ids []string) error {
 
 		for id := range idSet {
 			// 获取文件信息以便清理索引
-			data := filesBucket.Get([]byte(id))
+			bKey := utils.Uint32ToBytes(id)
+			data := filesBucket.Get(bKey)
 			if data == nil {
 				continue // 文件不存在，跳过
 			}
@@ -642,13 +647,13 @@ func (fdb *DB) DeleteFileInfos(ids []string) error {
 			}
 
 			// 删除主文件记录
-			if err := filesBucket.Delete([]byte(id)); err != nil {
+			if err := filesBucket.Delete(bKey); err != nil {
 				return fmt.Errorf("failed to delete file info for id %s: %w", id, err)
 			}
 
 			// 清理索引
 			// HashIndex
-			if err := fdb.deleteFromIndex(buckets["HashIndex"], []byte(file.Hash), id); err != nil {
+			if err := fdb.deleteFromIndex(buckets["HashIndex"], utils.Uint64ToBytes(file.Hash), id); err != nil {
 				return fmt.Errorf("failed to delete from HashIndex for id %s: %w", id, err)
 			}
 
@@ -690,9 +695,9 @@ func (fdb *DB) DeleteFileInfos(ids []string) error {
 }
 
 // RestoreFileByIDs 恢复文件，将指定 ID 的文件标记为未删除（IsDelete = false）
-func (fdb *DB) RestoreFileByIDs(ids []string) error {
+func (fdb *DB) RestoreFileByIDs(ids []uint32) error {
 	// 去重 ID 列表
-	idSet := make(map[string]struct{}, len(ids))
+	idSet := make(map[uint32]struct{}, len(ids))
 	for _, id := range ids {
 		idSet[id] = struct{}{}
 	}
@@ -703,7 +708,8 @@ func (fdb *DB) RestoreFileByIDs(ids []string) error {
 
 		for id := range idSet {
 			// 获取文件信息
-			data := filesBucket.Get([]byte(id))
+			bKey := utils.Uint32ToBytes(id)
+			data := filesBucket.Get(bKey)
 			if data == nil {
 				continue // 文件不存在，跳过
 			}
@@ -729,7 +735,7 @@ func (fdb *DB) RestoreFileByIDs(ids []string) error {
 			}
 
 			// 更新主文件记录
-			if err := filesBucket.Put([]byte(id), data); err != nil {
+			if err := filesBucket.Put(bKey, data); err != nil {
 				return fmt.Errorf("failed to update file info for id %s: %w", id, err)
 			}
 
@@ -746,9 +752,9 @@ func (fdb *DB) RestoreFileByIDs(ids []string) error {
 }
 
 // DeleteFileByIDs 标记文件为已删除（IsDelete = true）
-func (fdb *DB) DeleteFileByIDs(ids []string) error {
+func (fdb *DB) DeleteFileByIDs(ids []uint32) error {
 	// 去重 ID 列表
-	idSet := make(map[string]struct{}, len(ids))
+	idSet := make(map[uint32]struct{}, len(ids))
 	for _, id := range ids {
 		idSet[id] = struct{}{}
 	}
@@ -759,7 +765,8 @@ func (fdb *DB) DeleteFileByIDs(ids []string) error {
 
 		for id := range idSet {
 			// 获取文件信息
-			data := filesBucket.Get([]byte(id))
+			bKey := utils.Uint32ToBytes(id)
+			data := filesBucket.Get(bKey)
 			if data == nil {
 				continue // 文件不存在，跳过
 			}
@@ -785,7 +792,7 @@ func (fdb *DB) DeleteFileByIDs(ids []string) error {
 			}
 
 			// 更新主文件记录
-			if err := filesBucket.Put([]byte(id), data); err != nil {
+			if err := filesBucket.Put(bKey, data); err != nil {
 				return fmt.Errorf("failed to update file info for id %s: %w", id, err)
 			}
 

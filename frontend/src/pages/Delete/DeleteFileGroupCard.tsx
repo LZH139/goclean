@@ -20,17 +20,17 @@ export function DeleteFileGroupCard({
                                         group,
                                         onDeleteGroup,
                                     }: FileGroupProps) {
-    const [selectedFiles, setSelectedFiles] = useState<Set<string>>(new Set());
+    const [selectedFiles, setSelectedFiles] = useState<Set<number>>(new Set());
     const [isExpanded, setIsExpanded] = useState<boolean>(false);
     const [files, setFiles] = useState(group.fileInfos);
     const [isAllSelected, setIsAllSelected] = useState<boolean>(false);
     const [animationType, setAnimationType] = useState<'restore' | 'delete'>('restore');
-    const [filesToRemove, setFilesToRemove] = useState<Set<string>>(new Set());
+    const [filesToRemove, setFilesToRemove] = useState<Set<number>>(new Set());
     const [showDeleteConfirm, setShowDeleteConfirm] = useState<boolean>(false);
     const [showModal, setShowModal] = useState<boolean>(false);
     const [previewIndex, setPreviewIndex] = useState<number>(0);
 
-    const toggleFileSelection = (fileId: string) => {
+    const toggleFileSelection = (fileId: number) => {
         setSelectedFiles(prev => {
             const newSet = new Set(prev);
             if (newSet.has(fileId)) {

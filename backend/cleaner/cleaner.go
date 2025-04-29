@@ -75,7 +75,7 @@ func (c *Cleaner) FindSameFiles() ([]models.FileGroupResponse, error) {
 			*info = models.FileInfoResponse{
 				ID:           f.ID,
 				Name:         f.Name,
-				ModifiedTime: f.ModTime.Format("2006-01-02"),
+				ModifiedTime: time.Unix(f.ModTime, 0).Format("2006-01-02 15:04:05"),
 				Path:         f.Path,
 				Preview:      f.Preview,
 				Type:         f.Type,
@@ -139,7 +139,7 @@ func (c *Cleaner) FindDeletedFiles() ([]models.FileGroupResponse, error) {
 			*info = models.FileInfoResponse{
 				ID:           f.ID,
 				Name:         f.Name,
-				ModifiedTime: f.ModTime.Format("2006-01-02"),
+				ModifiedTime: time.Unix(f.ModTime, 0).Format("2006-01-02 15:04:05"),
 				Path:         f.Path,
 				Preview:      f.Preview,
 				Type:         f.Type,
@@ -208,7 +208,7 @@ func (c *Cleaner) FindLargeFiles() ([]models.FileGroupResponse, error) {
 				*info = models.FileInfoResponse{
 					ID:           f.ID,
 					Name:         f.Name,
-					ModifiedTime: f.ModTime.Format("2006-01-02"),
+					ModifiedTime: time.Unix(f.ModTime, 0).Format("2006-01-02 15:04:05"),
 					Path:         f.Path,
 					Preview:      f.Preview,
 					Type:         f.Type,
@@ -266,7 +266,7 @@ func (c *Cleaner) FindSimilarImages() ([]models.FileGroupResponse, error) {
 			*info = models.FileInfoResponse{
 				ID:           f.ID,
 				Name:         f.Name,
-				ModifiedTime: f.ModTime.Format("2006-01-02"),
+				ModifiedTime: time.Unix(f.ModTime, 0).Format("2006-01-02 15:04:05"),
 				Path:         f.Path,
 				Preview:      f.Preview,
 				Type:         f.Type,
@@ -328,7 +328,7 @@ func (c *Cleaner) FindFilesByType(fileType string) ([]models.FileInfoResponse, e
 		*info = models.FileInfoResponse{
 			ID:           file.ID,
 			Name:         file.Name,
-			ModifiedTime: file.ModTime.Format("2006-01-02"),
+			ModifiedTime: time.Unix(file.ModTime, 0).Format("2006-01-02 15:04:05"),
 			Path:         file.Path,
 			Preview:      file.Preview,
 			Type:         file.Type,
@@ -350,7 +350,7 @@ func (c *Cleaner) FindFilesByType(fileType string) ([]models.FileInfoResponse, e
 }
 
 // MarkFilesForDeletion 标记文件为已删除
-func (c *Cleaner) MarkFilesForDeletion(ids []string) error {
+func (c *Cleaner) MarkFilesForDeletion(ids []uint32) error {
 	c.logger.Info().Int("file_count", len(ids)).Msg("Starting mark files for deletion")
 	defer runtime.GC()
 
@@ -366,11 +366,11 @@ func (c *Cleaner) MarkFilesForDeletion(ids []string) error {
 	for i := 0; i < len(ids); i++ {
 		file, err := c.db.FindFileByID(ids[i])
 		if err != nil {
-			c.logger.Warn().Err(err).Str("id", ids[i]).Msg("Failed to retrieve file for stats")
+			c.logger.Warn().Err(err).Uint32("id", ids[i]).Msg("Failed to retrieve file for stats")
 			continue
 		}
 		if file.IsDelete { // 只记录成功标记为删除的文件
-			c.logger.Info().Str("id", file.ID).Str("path", file.Path).Msg("Marked file for deletion")
+			c.logger.Info().Uint32("id", file.ID).Str("path", file.Path).Msg("Marked file for deletion")
 			affectedFiles = append(affectedFiles, file)
 		}
 	}
@@ -455,7 +455,7 @@ func (c *Cleaner) updateStatsAfterDeletion(files []*models.FileInfo) error {
 }
 
 // RestoreFiles 取消文件的删除标记
-func (c *Cleaner) RestoreFiles(ids []string) error {
+func (c *Cleaner) RestoreFiles(ids []uint32) error {
 	c.logger.Info().Int("file_count", len(ids)).Msg("Starting restore files operation")
 	defer runtime.GC()
 
@@ -471,11 +471,11 @@ func (c *Cleaner) RestoreFiles(ids []string) error {
 	for i := 0; i < len(ids); i++ {
 		file, err := c.db.FindFileByID(ids[i])
 		if err != nil {
-			c.logger.Warn().Err(err).Str("id", ids[i]).Msg("Failed to retrieve file for stats")
+			c.logger.Warn().Err(err).Uint32("id", ids[i]).Msg("Failed to retrieve file for stats")
 			continue
 		}
 		if !file.IsDelete { // 只记录成功恢复的文件
-			c.logger.Info().Str("id", file.ID).Str("path", file.Path).Msg("File restored")
+			c.logger.Info().Uint32("id", file.ID).Str("path", file.Path).Msg("File restored")
 			affectedFiles = append(affectedFiles, file)
 		}
 	}
@@ -570,7 +570,7 @@ func (c *Cleaner) updateStatsAfterRestore(files []*models.FileInfo) error {
 }
 
 // DeleteFilesFromSystem permanently deletes files from the filesystem and database based on an array of IDs
-func (c *Cleaner) DeleteFilesFromSystem(ids []string) error {
+func (c *Cleaner) DeleteFilesFromSystem(ids []uint32) error {
 	c.logger.Info().Int("file_count", len(ids)).Msg("Starting permanent file deletion")
 
 	for _, id := range ids {
@@ -578,7 +578,7 @@ func (c *Cleaner) DeleteFilesFromSystem(ids []string) error {
 		var fileInfo *models.FileInfo
 		fileInfo, err := c.db.FindFileByID(id)
 		if err != nil {
-			c.logger.Error().Err(err).Str("id", id).Msg("Failed to find file")
+			c.logger.Error().Err(err).Uint32("id", id).Msg("Failed to find file")
 			continue
 		}
 
@@ -591,11 +591,11 @@ func (c *Cleaner) DeleteFilesFromSystem(ids []string) error {
 		c.logger.Debug().Str("path", fileInfo.Path).Msg("Deleted file from filesystem")
 
 		// Delete from database
-		err = c.db.DeleteFileInfos([]string{id})
+		err = c.db.DeleteFileInfos([]uint32{id})
 		if err != nil {
-			c.logger.Error().Err(err).Str("id", id).Msg("Failed to delete file record from database")
+			c.logger.Error().Err(err).Uint32("id", id).Msg("Failed to delete file record from database")
 		} else {
-			c.logger.Info().Str("id", id).Str("path", fileInfo.Path).Msg("Deleted file from database")
+			c.logger.Info().Uint32("id", id).Str("path", fileInfo.Path).Msg("Deleted file from database")
 		}
 	}
 
@@ -605,14 +605,14 @@ func (c *Cleaner) DeleteFilesFromSystem(ids []string) error {
 	return nil
 }
 
-func (c *Cleaner) GeneratePreviewByID(fileID string) ([]byte, error) {
-	c.logger.Info().Str("file_id", fileID).Msg("Generating preview for file")
+func (c *Cleaner) GeneratePreviewByID(fileID uint32) ([]byte, error) {
+	c.logger.Info().Uint32("file_id", fileID).Msg("Generating preview for file")
 	defer runtime.GC()
 
 	// Fetch the file info by ID
 	fileInfo, err := c.db.FindFileByID(fileID)
 	if err != nil {
-		c.logger.Error().Err(err).Str("file_id", fileID).Msg("Failed to fetch file info")
+		c.logger.Error().Err(err).Uint32("file_id", fileID).Msg("Failed to fetch file info")
 		return nil, fmt.Errorf("failed to fetch file info: %v", err)
 	}
 
@@ -623,7 +623,7 @@ func (c *Cleaner) GeneratePreviewByID(fileID string) ([]byte, error) {
 		return nil, fmt.Errorf("failed to generate preview: %v", err)
 	}
 
-	c.logger.Info().Str("file_id", fileID).Str("path", fileInfo.Path).Msg("Successfully generated preview")
+	c.logger.Info().Uint32("file_id", fileID).Str("path", fileInfo.Path).Msg("Successfully generated preview")
 	return img, nil
 }
 

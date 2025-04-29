@@ -2,7 +2,6 @@ package utils
 
 import (
 	"errors"
-	"fmt"
 	"github.com/google/uuid"
 	"goclean/log"
 	"io"
@@ -351,10 +350,10 @@ func getTypeByReading(filePath string) (string, error) {
 }
 
 // CalculateFileHash computes MD5 hash of a file
-func CalculateFileHash(filePath string) (string, error) {
+func CalculateFileHash(filePath string) (uint64, error) {
 	file, err := os.Open(filePath)
 	if err != nil {
-		return "", err
+		return 0, err
 	}
 	defer file.Close()
 
@@ -365,7 +364,7 @@ func CalculateFileHash(filePath string) (string, error) {
 	for {
 		n, err := file.Read(buffer)
 		if err != nil && err != io.EOF {
-			return "", err
+			return 0, err
 		}
 		if n == 0 {
 			break
@@ -373,7 +372,7 @@ func CalculateFileHash(filePath string) (string, error) {
 		hash.Write(buffer[:n])
 	}
 
-	return fmt.Sprintf("%x", hash.Sum(nil)), nil
+	return hash.Sum64(), nil
 }
 
 func PathToUUID(path string) uuid.UUID {

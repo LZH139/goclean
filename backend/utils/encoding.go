@@ -2,6 +2,7 @@ package utils
 
 import (
 	"archive/zip"
+	"encoding/binary"
 	"fmt"
 	"golang.org/x/text/encoding"
 	"golang.org/x/text/encoding/simplifiedchinese"
@@ -44,4 +45,20 @@ func DecodeString(s string, enc encoding.Encoding) (string, error) {
 // isValidUTF8 检查字符串是否为有效 UTF-8
 func IsValidUTF8(s string) bool {
 	return utf8.ValidString(s)
+}
+
+func Uint64ToBytes(n uint64) []byte {
+	b := make([]byte, 8) // uint64 占用 8 字节
+	binary.BigEndian.PutUint64(b, n)
+	return b
+}
+
+func Uint32ToBytes(n uint32) []byte {
+	b := make([]byte, 4)
+	binary.BigEndian.PutUint32(b, n)
+	return b
+}
+
+func BytesToUint32(b []byte) uint32 {
+	return binary.BigEndian.Uint32(b)
 }

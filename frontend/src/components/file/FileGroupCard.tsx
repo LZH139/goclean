@@ -25,13 +25,13 @@ export function FileGroupCard({
                                   selectionAlgorithm = "size",
                                   showTitle = false,
                               }: FileGroupProps) {
-    const [selectedFiles, setSelectedFiles] = useState<Set<string>>(new Set());
+    const [selectedFiles, setSelectedFiles] = useState<Set<number>>(new Set());
     const [isExpanded, setIsExpanded] = useState<boolean>(false);
     const [files, setFiles] = useState(group.fileInfos);
     const [showModal, setShowModal] = useState<boolean>(false);
     const [previewIndex, setPreviewIndex] = useState<number>(0);
 
-    const toggleFileSelection = (fileId: string) => {
+    const toggleFileSelection = (fileId: number) => {
         setSelectedFiles((prev) => {
             const newSet = new Set(prev);
             if (newSet.has(fileId)) {
@@ -58,7 +58,7 @@ export function FileGroupCard({
             return;
         }
 
-        const newSelected = new Set<string>();
+        const newSelected = new Set<number>();
 
         if (selectionAlgorithm === "nameLength") {
             const longestNameFile = files.reduce(

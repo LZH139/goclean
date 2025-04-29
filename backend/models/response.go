@@ -9,7 +9,7 @@ type FileGroupResponse struct {
 
 // FileInfoResponse 对应前端的FileInfo接口
 type FileInfoResponse struct {
-	ID           string  `json:"id"`
+	ID           uint32  `json:"id"`
 	Name         string  `json:"name"`
 	ModifiedTime string  `json:"modifiedTime"`
 	Path         string  `json:"path"`

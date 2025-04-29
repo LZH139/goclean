@@ -6,7 +6,7 @@ export interface FileGroup {
 
 
 export interface FileInfo {
-    id: string
+    id: number
     name: string
     type: string
     modifiedTime: string

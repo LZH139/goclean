@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -230,8 +231,17 @@ func (a *API) getClearPreviewByID(c fiber.Ctx) error {
 		})
 	}
 
+	num, err := strconv.ParseUint(fileID, 10, 32)
+	if err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"error": err.Error(),
+		})
+	}
+
+	id := uint32(num)
+
 	// 使用 cleaner 获取预览图像的字节数据
-	imgBytes, err := a.cleaner.GeneratePreviewByID(fileID)
+	imgBytes, err := a.cleaner.GeneratePreviewByID(id)
 	if err != nil {
 		log.Error().Err(err).Str("file_id", fileID).Msg("Failed to generate clear preview")
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
@@ -317,7 +327,7 @@ func (a *API) getStats(c fiber.Ctx) error {
 func (a *API) restoreFiles(c fiber.Ctx) error {
 	log.Debug().Msg("Processing restore files request")
 	var req struct {
-		FileIDs []string `json:"fileIds"`
+		FileIDs []uint32 `json:"fileIds"`
 	}
 	if err := c.Bind().Body(&req); err != nil {
 		log.Error().Err(err).Msg("Invalid request format for restoring files")
@@ -498,7 +508,7 @@ func (a *API) markForDeletion(c fiber.Ctx) error {
 	log.Debug().Msg("Processing mark for deletion request")
 
 	var req struct {
-		FileIDs []string `json:"fileIds"`
+		FileIDs []uint32 `json:"fileIds"`
 	}
 
 	if err := c.Bind().Body(&req); err != nil {
@@ -529,7 +539,7 @@ func (a *API) deleteFiles(c fiber.Ctx) error {
 	log.Debug().Msg("Processing delete files request")
 
 	var req struct {
-		FileIDs []string `json:"fileIds"`
+		FileIDs []uint32 `json:"fileIds"`
 	}
 
 	if err := c.Bind().Body(&req); err != nil {

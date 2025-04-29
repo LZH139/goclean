@@ -10,7 +10,7 @@ import {motion, AnimatePresence} from "framer-motion";
 import {FilePreviewModal} from "../../components/preview/FilePreviewModal.tsx";
 
 export default function FilesPage() {
-    const [selectedFiles, setSelectedFiles] = useState<Set<string>>(new Set());
+    const [selectedFiles, setSelectedFiles] = useState<Set<number>>(new Set());
     const [files, setFiles] = useState<FileInfo[]>([]); // 存储所有文件
     const [filesToShow, setFilesToShow] = useState<FileInfo[]>([]); // 存储当前渲染的文件
     const [currentPage, setCurrentPage] = useState(1); // 当前页码
@@ -134,7 +134,7 @@ export default function FilesPage() {
         });
     };
 
-    const toggleFileSelection = (fileId: string) => {
+    const toggleFileSelection = (fileId: number) => {
         const newSelected = new Set(selectedFiles);
         if (newSelected.has(fileId)) {
             newSelected.delete(fileId);

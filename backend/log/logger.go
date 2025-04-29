@@ -45,7 +45,7 @@ type Config struct {
 // DefaultConfig returns a default configuration
 func DefaultConfig() Config {
 	return Config{
-		Level:            "info",
+		Level:            "debug",
 		Output:           os.Stdout,
 		UseConsoleWriter: true,
 		TimeFormat:       time.RFC3339,

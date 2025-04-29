@@ -28,29 +28,17 @@ func (p *Preview) Compress() error {
 	return nil
 }
 
-func (p *Preview) Size() int64 {
-	var size int64
-
-	// 计算 Type 字符串的大小
-	size += int64(len(p.Type)) + 16 // Type 字符串
-
-	// 计算 Data 字节数组的大小
-	size += int64(len(p.Data)) + 16 // Data 字节数组
-
-	return size
-}
-
 type FileInfo struct {
-	ID      string `storm:"id"`
+	ID      uint32
 	Name    string
-	Path    string    `storm:"index"`
-	ModTime time.Time `storm:"index"`
-	Size    int64     `storm:"index"`
+	Path    string
+	ModTime int64
+	Size    int64
 	Type    string
 	Preview Preview
 
-	Hash string `storm:"index"`
-	Icon uint64 `storm:"index"`
+	Hash uint64
+	Icon uint64
 
 	IsDelete bool
 }
@@ -76,7 +64,7 @@ func (f *FileInfo) String() string {
 		f.Path,
 		f.Size,
 		f.Type,
-		f.ModTime.Format(time.RFC3339),
+		time.Unix(f.ModTime, 0).Format(time.RFC3339),
 		f.Hash,
 		f.Icon,
 		f.IsDelete,
@@ -85,27 +73,10 @@ func (f *FileInfo) String() string {
 	)
 }
 
-func (f *FileInfo) Mem() int64 {
-	var size int64
-
-	// 计算 Name, Path, Type, Hash 字符串字段的大小
-	size += int64(len(f.Name)) + 16 // Name 字符串
-	size += int64(len(f.Path)) + 16 // Path 字符串
-	size += int64(len(f.Type)) + 16 // Type 字符串
-	size += int64(len(f.Hash)) + 16 // Hash 字符串
-
-	// 计算整型字段（int64 类型）
-	size += 8 // Size 字段
-	size += 8 // Icon 字段
-
-	// 计算 time.Time 字段的大小
-	size += 24 // ModTime 字段
-
-	// 计算 Preview 字段的大小
-	size += f.Preview.Size()
-
-	// 计算 bool 字段的大小
-	size += 8 // IsDelete 字段（bool 类型通常占 1 字节，但为了对齐，计算为 8 字节）
-
-	return size
+func ToFileInfoPtrs(fileInfos []FileInfo) []*FileInfo {
+	ptrs := make([]*FileInfo, len(fileInfos))
+	for i, v := range fileInfos {
+		ptrs[i] = &v
+	}
+	return ptrs
 }

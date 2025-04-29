@@ -15,10 +15,10 @@ require (
 	github.com/gofiber/fiber/v3 v3.0.0-beta.4
 	github.com/google/pprof v0.0.0-20250423184734-337e5dd93bb4
 	github.com/google/uuid v1.6.0
-	github.com/h2non/bimg v1.1.9
 	github.com/klauspost/compress v1.17.11
 	github.com/nwaples/rardecode v1.1.3
 	github.com/pkg/errors v0.9.1
+	github.com/plar/go-adaptive-radix-tree/v2 v2.0.3
 	github.com/rs/zerolog v1.34.0
 	github.com/ulikunitz/xz v0.5.12
 	github.com/vmihailenco/msgpack/v5 v5.4.1

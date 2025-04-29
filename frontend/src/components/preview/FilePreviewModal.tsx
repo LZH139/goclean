@@ -40,7 +40,7 @@ export function FilePreviewModal({
     const [isOpen, setIsOpen] = useState<boolean>(controlledIsOpen);
     const modalRef = useRef<HTMLDivElement>(null);
     const [currentNode, setCurrentNode] = useState<LinkedListNode | null>(null);
-    const [previewCache, setPreviewCache] = useState<Map<string, PreviewData>>(new Map());
+    const [previewCache, setPreviewCache] = useState<Map<number, PreviewData>>(new Map());
 
     const createCircularLinkedList = (files: FileInfo[], startIndex: number): LinkedListNode | null => {
         const validFiles = files.filter((file) => file?.preview);
