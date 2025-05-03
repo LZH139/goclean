@@ -137,11 +137,14 @@ func (fdb *DB) BuildAllIndexes() error {
 		err := fdb.db.Update(func(tx *bolt.Tx) error {
 			// 对每个批次中的文件构建所有索引
 			for _, f := range batch {
+
+				fmt.Println("f.Hash", f.Hash, f.ID)
 				// 更新索引（使用二进制格式）
 				if err := fdb.updateIndex(tx, "HashIndex", utils.Uint64ToBytes(f.Hash), f.ID); err != nil {
 					return err
 				}
 
+				fmt.Println("f.Type", f.Type, f.ID)
 				if err := fdb.updateIndex(tx, "TypeIndex", []byte(f.Type), f.ID); err != nil {
 					return err
 				}
@@ -153,6 +156,7 @@ func (fdb *DB) BuildAllIndexes() error {
 					return err
 				}
 
+				fmt.Println("f.Icon", f.Icon, f.ID)
 				// Icon 索引
 				iconBytes := make([]byte, 8)
 				binary.BigEndian.PutUint64(iconBytes, f.Icon)
@@ -162,10 +166,12 @@ func (fdb *DB) BuildAllIndexes() error {
 
 				// Size 索引
 				sizeGroup := getSizeGroup(f.Size)
+				fmt.Println("f.Size", f.Size, sizeGroup)
 				if err := fdb.updateIndex(tx, "SizeIndex", []byte(sizeGroup), f.ID); err != nil {
 					return err
 				}
 
+				fmt.Println("PathIndex", f.Path)
 				// Path 索引
 				if err := fdb.updateIndex(tx, "PathIndex", []byte(f.Path), f.ID); err != nil {
 					return fmt.Errorf("failed to update path index: %w", err)

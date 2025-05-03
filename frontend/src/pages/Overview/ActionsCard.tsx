@@ -1,13 +1,13 @@
-import {Button} from "@/components/ui/button";
-import {Card, CardContent} from "@/components/ui/card";
-import {Copy, FileSearch, FileImage, HardDrive, Trash} from "lucide-react";
-import {useNavigate} from "react-router-dom";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { Copy, FileSearch, FileImage, HardDrive, Trash, FolderTree } from "lucide-react";
+import { useNavigate } from "react-router-dom";
 import useScanStateStore from "../../stores/scanStore";
-import {useEffect, useState} from "react";
+import { useEffect, useState } from "react";
 
 const ActionsCard: React.FC = () => {
     const navigate = useNavigate();
-    const {isScanning, progress, setScanning, setProgress, reset} = useScanStateStore();
+    const { isScanning, progress, setScanning, setProgress, reset } = useScanStateStore();
     const [estimatedTime, setEstimatedTime] = useState<number>(0);
 
     // Format estimated time into days, hours, or minutes
@@ -55,7 +55,7 @@ const ActionsCard: React.FC = () => {
                 const response = await fetch("/api/scan-status");
                 const data = await response.json();
                 const scanData = data.data[0];
-                const {scanning, processed, totalFiles, estimatedTime: timeLeft} = scanData;
+                const { scanning, processed, totalFiles, estimatedTime: timeLeft } = scanData;
 
                 if (scanning) {
                     setScanning(true);
@@ -87,7 +87,7 @@ const ActionsCard: React.FC = () => {
                     const response = await fetch("/api/scan-status");
                     const data = await response.json();
                     const scanData = data.data[0];
-                    const {scanning, processed, totalFiles, estimatedTime: timeLeft} = scanData;
+                    const { scanning, processed, totalFiles, estimatedTime: timeLeft } = scanData;
 
                     if (totalFiles > 0) {
                         const progressPercent = Math.min((processed / totalFiles) * 100, 100);
@@ -112,7 +112,7 @@ const ActionsCard: React.FC = () => {
 
     return (
         <Card className="w-full md:w-[30%]">
-            <CardContent className="flex flex-col gap-4">
+            <CardContent className="flex flex-col gap-4 pt-6">
                 <Button
                     className="w-full flex items-center justify-between gap-2 h-12 relative overflow-hidden transition-colors"
                     variant="outline"
@@ -135,6 +135,16 @@ const ActionsCard: React.FC = () => {
                         </>
                     )}
                 </Button>
+                <hr className="my-4 border-gray-200"/>
+                <Button
+                    className="w-full flex items-center justify-start gap-2 h-12 hover:bg-gray-100"
+                    variant="outline"
+                    onClick={() => navigate("/file-tree")}
+                >
+                    <FolderTree className="h-5 w-5"/>
+                    <span>File Tree</span>
+                </Button>
+                <hr className="my-4 border-gray-200"/>
                 <Button
                     className="w-full flex items-center justify-start gap-2 h-12 hover:bg-gray-100"
                     variant="outline"
@@ -159,8 +169,9 @@ const ActionsCard: React.FC = () => {
                     <HardDrive className="h-5 w-5"/>
                     <span>Large Files</span>
                 </Button>
+                <hr className="my-4 border-gray-200"/>
                 <Button
-                    className="w-full flex items-center justify-start gap-2 h-12 mt-4 hover:bg-red-600/90"
+                    className="w-full flex items-center justify-start gap-2 h-12 hover:bg-red-600/90"
                     variant="destructive"
                     onClick={() => navigate("/delete-files")}
                 >

@@ -7,14 +7,33 @@ import (
 	"github.com/pkg/errors"
 	"goclean/config"
 	"image"
-	"image/jpeg"
 	"os"
-	"runtime"
 )
 
-// GetImageHash generates a perceptual hash and returns a 256x256 preview image for an image file.
-// Supports JPEG, PNG, GIF, BMP, TIFF, and WebP formats.
-func GetImageHash(path string) (hash uint64, preview []byte, err error) {
+func GetImageHash(path string) (hash uint64, err error) {
+	// Open image file
+	file, err := os.Open(path)
+	if err != nil {
+		return 0, errors.Wrap(err, "failed to open image file")
+	}
+	defer file.Close()
+
+	// Decode image
+	img, err := imaging.Decode(file)
+	if err != nil {
+		return 0, errors.Wrap(err, "failed to decode image")
+	}
+
+	// Generate perceptual hash
+	hashObj, err := goimagehash.PerceptionHash(img)
+	if err != nil {
+		return 0, errors.Wrap(err, "failed to generate perceptual hash")
+	}
+
+	return hashObj.GetHash(), nil
+}
+
+func GetImagePreview(path string) (hash uint64, preview []byte, err error) {
 	// Open image file
 	file, err := os.Open(path)
 	if err != nil {
@@ -22,56 +41,41 @@ func GetImageHash(path string) (hash uint64, preview []byte, err error) {
 	}
 	defer file.Close()
 
-	// Decode and resize image in memory (supports WebP, JPEG, PNG, GIF, BMP, TIFF)
+	// Decode image
 	img, err := imaging.Decode(file, imaging.AutoOrientation(true))
 	if err != nil {
 		return 0, nil, errors.Wrap(err, "failed to decode image")
 	}
 
+	// Calculate aspect ratio
 	bounds := img.Bounds()
 	aspectRatio := float64(bounds.Dx()) / float64(bounds.Dy())
 	var newWidth, newHeight int
-
 	if aspectRatio > 1 {
-		// 宽图：宽度设为 PreviewSize，高度按比例计算
 		newWidth = config.PreviewSize
 		newHeight = int(float64(config.PreviewSize) / aspectRatio)
 	} else {
-		// 高图或正方形：高度设为 PreviewSize，宽度按比例计算
 		newHeight = config.PreviewSize
 		newWidth = int(float64(config.PreviewSize) * aspectRatio)
 	}
 
-	// Resize to 256x256
-	resized := imaging.Resize(img, newWidth, newHeight, imaging.Lanczos)
+	// Resize image using a faster algorithm
+	resized := imaging.Resize(img, newWidth, newHeight, imaging.NearestNeighbor)
 	img = nil // Release original image memory early
 
-	// Encode resized image to JPEG in memory
-	var buf bytes.Buffer
-	if err := imaging.Encode(&buf, resized, imaging.JPEG); err != nil {
-		resized = nil
-		return 0, nil, errors.Wrap(err, "failed to encode resized image")
-	}
-
-	// Store preview as JPEG bytes
-	preview = buf.Bytes()
-
-	// Decode JPEG buffer back to image.Image for hashing
-	decodedImg, err := jpeg.Decode(&buf)
-	if err != nil {
-		resized = nil
-		return 0, nil, errors.Wrap(err, "failed to decode JPEG buffer")
-	}
-	resized = nil // Release resized image memory early
-
-	// Generate perceptual hash
-	hashObj, err := goimagehash.PerceptionHash(decodedImg)
+	// Generate perceptual hash directly from resized image
+	hashObj, err := goimagehash.PerceptionHash(resized)
 	if err != nil {
 		return 0, nil, errors.Wrap(err, "failed to generate perceptual hash")
 	}
-
 	phash := hashObj.GetHash()
-	runtime.GC() // Suggest garbage collection
+
+	// Encode resized image to JPEG for preview
+	var buf bytes.Buffer
+	if err := imaging.Encode(&buf, resized, imaging.JPEG); err != nil {
+		return 0, nil, errors.Wrap(err, "failed to encode resized image")
+	}
+	preview = buf.Bytes()
 
 	return phash, preview, nil
 }

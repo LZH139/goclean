@@ -349,6 +349,65 @@ func getTypeByReading(filePath string) (string, error) {
 	return "", errors.New("unknown file type")
 }
 
+func FastCalculateFileHash(filePath string) (uint64, error) {
+	file, err := os.Open(filePath)
+	if err != nil {
+		return 0, err
+	}
+	defer file.Close()
+
+	// Get file size to determine read positions
+	fileInfo, err := file.Stat()
+	if err != nil {
+		return 0, err
+	}
+	fileSize := fileInfo.Size()
+
+	const chunkSize = 64 * 1024 // 64KB
+	hash := xxhash.New()
+
+	// Read first 64KB
+	firstChunk := make([]byte, chunkSize)
+	n, err := file.Read(firstChunk)
+	if err != nil && err != io.EOF {
+		return 0, err
+	}
+	hash.Write(firstChunk[:n])
+
+	// For files larger than 128KB, read middle 64KB
+	if fileSize > 2*chunkSize {
+		middlePos := fileSize/2 - chunkSize/2
+		_, err = file.Seek(middlePos, io.SeekStart)
+		if err != nil {
+			return 0, err
+		}
+
+		middleChunk := make([]byte, chunkSize)
+		n, err = file.Read(middleChunk)
+		if err != nil && err != io.EOF {
+			return 0, err
+		}
+		hash.Write(middleChunk[:n])
+	}
+
+	// For files larger than 64KB, read last 64KB
+	if fileSize > chunkSize {
+		_, err = file.Seek(-chunkSize, io.SeekEnd)
+		if err != nil {
+			return 0, err
+		}
+
+		lastChunk := make([]byte, chunkSize)
+		n, err = file.Read(lastChunk)
+		if err != nil && err != io.EOF {
+			return 0, err
+		}
+		hash.Write(lastChunk[:n])
+	}
+
+	return hash.Sum64(), nil
+}
+
 // CalculateFileHash computes MD5 hash of a file
 func CalculateFileHash(filePath string) (uint64, error) {
 	file, err := os.Open(filePath)

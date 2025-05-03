@@ -108,6 +108,20 @@ export default function OverviewPage() {
             <div className="wavy-container" ref={containerRef}>
                 <h1 className="text-3xl font-bold mb-6">
                     <span className="wavy">GoC</span>lean
+                    <style>{`
+          .wavy-container {
+            display: flex;
+            justify-content: flex-start;
+            align-items: center;
+            width: 100%;
+            visibility: hidden;
+          }
+
+          .split-char {
+            will-change: transform;
+            display: inline-block;
+          }
+        `}</style>
                 </h1>
             </div>
             <div className="flex flex-col md:flex-row gap-6">

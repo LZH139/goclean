@@ -19,6 +19,12 @@ const (
 	MaxPicThreshold = 20 * 1024 * 1024
 )
 
+// Test
+const (
+	// EnableTimeTracking 控制是否启用时间记录功能
+	EnableTimeTracking = true
+)
+
 // Logger Settings
 const (
 	LoggerFileName = "log.log"
