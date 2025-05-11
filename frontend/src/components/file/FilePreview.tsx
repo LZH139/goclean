@@ -4,6 +4,8 @@ import {FileInfo} from "@/types/file.ts";
 import {useState, useEffect} from "react";
 import {ZSTDDecoder} from 'zstddec';
 
+// TODO(zhiHang Liu, 2025,05,11): fully solve Rounded corners problem
+
 const decoder = new ZSTDDecoder();
 let isDecoderInitialized = false;
 
