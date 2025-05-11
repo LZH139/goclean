@@ -196,37 +196,31 @@ export function FileGroupCard({
                             <div className="w-full flex gap-4 p-4">
                                 <AnimatePresence mode="popLayout">
                                     {files.map((file, index) => (
-                                        <div
-                                            key={file.id + "-container"} // 避免与内部motion.div的key冲突
-                                            className="w-48 h-48 shrink-0 rounded-2xl overflow-hidden"
+                                        <motion.div
+                                            key={file.id}
+                                            transition={{
+                                                type: "spring",
+                                                stiffness: 300,
+                                                damping: 30,
+                                                opacity: {duration: 0.2}
+                                            }}
+                                            className="w-48 h-48 overflow-hidden shrink-0 rounded-xl"
+                                            initial={{scale: 1, opacity: 1}}
+                                            animate={{scale: 1, opacity: 1}}
+                                            exit={{
+                                                scale: 0,
+                                                opacity: 0,
+                                                transition: {duration: 0.2, ease: "easeInOut"},
+                                            }}
+                                            layout
                                         >
-                                            {/* 动态动画容器，只负责运动效果 */}
-                                            <motion.div
-                                                key={file.id}
-                                                transition={{
-                                                    type: "spring",
-                                                    stiffness: 300,
-                                                    damping: 30,
-                                                    opacity: {duration: 0.2}
-                                                }}
-                                                className="w-full h-full" // 继承外层容器尺寸
-                                                initial={{scale: 1, opacity: 1}}
-                                                animate={{scale: 1, opacity: 1}}
-                                                exit={{
-                                                    scale: 0,
-                                                    opacity: 0,
-                                                    transition: {duration: 0.2, ease: "easeInOut"},
-                                                }}
-                                                layout
-                                            >
-                                                <FilePreview
-                                                    file={file}
-                                                    isSelected={selectedFiles.has(file.id)}
-                                                    onToggleSelection={() => toggleFileSelection(file.id)}
-                                                    onOpenModal={() => openModal(index)}
-                                                />
-                                            </motion.div>
-                                        </div>
+                                            <FilePreview
+                                                file={file}
+                                                isSelected={selectedFiles.has(file.id)}
+                                                onToggleSelection={() => toggleFileSelection(file.id)}
+                                                onOpenModal={() => openModal(index)}
+                                            />
+                                        </motion.div>
                                     ))}
                                 </AnimatePresence>
                             </div>
@@ -248,14 +242,14 @@ export function FileGroupCard({
                     <AnimatePresence>
                         {isExpanded && (
                             <motion.div
-                                initial={{ height: 0, opacity: 0 }}
-                                animate={{ height: "auto", opacity: 1 }}
-                                exit={{ height: 0, opacity: 0 }}
-                                transition={{ duration: 0.3, ease: "easeInOut" }}
+                                initial={{height: 0, opacity: 0}}
+                                animate={{height: "auto", opacity: 1}}
+                                exit={{height: 0, opacity: 0}}
+                                transition={{duration: 0.3, ease: "easeInOut"}}
                                 className="overflow-hidden"
                             >
                                 <div className="mt-2 p-2 bg-gray-50 rounded-lg border">
-                                    <DirectoryTree paths={files.map((file) => file.path)} />
+                                    <DirectoryTree paths={files.map((file) => file.path)}/>
                                 </div>
                             </motion.div>
                         )}

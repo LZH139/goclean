@@ -125,7 +125,7 @@ export default function OverviewPage() {
                 </h1>
             </div>
             <div className="flex flex-col md:flex-row gap-6">
-                <Card className="w-full md:w-[70%]">
+                <Card className="w-full md:w-[70%] border-none shadow-none">
                     {/* Position relative on the card to establish a positioning context */}
                     <div className="relative w-full h-full">
                         {/* Floating header with absolute positioning */}

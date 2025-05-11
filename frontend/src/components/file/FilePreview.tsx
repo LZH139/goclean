@@ -4,7 +4,6 @@ import {FileInfo} from "@/types/file.ts";
 import {useState, useEffect} from "react";
 import {ZSTDDecoder} from 'zstddec';
 
-
 const decoder = new ZSTDDecoder();
 let isDecoderInitialized = false;
 
@@ -12,7 +11,7 @@ interface FilePreviewProps {
     file: FileInfo;
     isSelected: boolean;
     onToggleSelection: () => void;
-    onOpenModal?: () => void; // 回调函数，通知父组件打开模态框
+    onOpenModal?: () => void;
 }
 
 export function FilePreview({
@@ -25,55 +24,44 @@ export function FilePreview({
     const [previewType, setPreviewType] = useState<"image" | "text" | null>(null);
     const [error, setError] = useState<boolean>(false);
 
-    // 修改 useEffect 中的数据处理逻辑
     useEffect(() => {
         let isMounted = true;
 
-        const processPreviewData = async () => {
+        const fetchPreview = async () => {
             setError(false);
             setPreviewContent(null);
             setPreviewType(null);
 
-            if (!file.preview) {
-                setError(true);
-                return;
-            }
-
             try {
+                const res = await fetch(`/api/mini-preview/${file.id}`);
+
+                if (!res.ok) {
+                    throw new Error("Failed to fetch preview");
+                }
+
+                const contentType = res.headers.get("Content-Type");
+
                 // 初始化解码器（只需一次）
                 if (!isDecoderInitialized) {
                     await decoder.init();
                     isDecoderInitialized = true;
                 }
 
-                const { type, data } = file.preview;
+                const compressedBuffer = await res.arrayBuffer();
+                const decompressed = decoder.decode(new Uint8Array(compressedBuffer));
 
-                // Base64 解码获取压缩数据
-                const compressedData = atob(data);
-                const compressedArray = new Uint8Array(compressedData.length);
-                for (let i = 0; i < compressedData.length; i++) {
-                    compressedArray[i] = compressedData.charCodeAt(i);
-                }
-
-                // ZSTD 解压数据
-                const decompressed = decoder.decode(compressedArray);
-
-                if (type.startsWith("image")) {
-                    // 将解压后的二进制数据转为 Base64
+                if (contentType?.startsWith("image")) {
                     const binaryString = Array.from(decompressed)
-                        .map(byte => String.fromCharCode(byte))
+                        .map((byte) => String.fromCharCode(byte))
                         .join("");
-                    const imageBase64 = btoa(binaryString);
-                    const imageSrc = `data:${type};base64,${imageBase64}`;
-
-                    console.log(file.id, imageSrc);
+                    const base64 = btoa(binaryString);
+                    const imageSrc = `data:${contentType};base64,${base64}`;
 
                     if (isMounted) {
                         setPreviewContent(imageSrc);
                         setPreviewType("image");
                     }
-                } else if (type.startsWith("text")) {
-                    // 直接解码解压后的二进制数据
+                } else if (contentType?.startsWith("text")) {
                     const text = new TextDecoder("utf-8").decode(decompressed);
 
                     if (isMounted) {
@@ -93,15 +81,15 @@ export function FilePreview({
             }
         };
 
-        processPreviewData();
+        fetchPreview();
 
         return () => {
             isMounted = false;
         };
-    }, [file.preview]);
+    }, [file.id]);
 
     const renderPreview = () => {
-        if (error || !file.preview || !previewType) {
+        if (error || !previewType) {
             const Icon = file.type.includes("mp4") ? Video : File;
             return (
                 <div className="relative w-full h-full flex flex-col items-center justify-center bg-gray-100">
@@ -161,12 +149,8 @@ export function FilePreview({
                         ) : (
                             <svg className="w-4 h-4 text-gray-600" fill="none" stroke="currentColor"
                                  viewBox="0 0 24 24">
-                                <path
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                    strokeWidth={2}
-                                    d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"
-                                />
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
+                                      d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
                             </svg>
                         )}
                     </button>
@@ -200,12 +184,8 @@ export function FilePreview({
                         ) : (
                             <svg className="w-4 h-4 text-gray-600" fill="none" stroke="currentColor"
                                  viewBox="0 0 24 24">
-                                <path
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                    strokeWidth={2}
-                                    d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"
-                                />
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
+                                      d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
                             </svg>
                         )}
                     </button>

@@ -111,7 +111,7 @@ const ActionsCard: React.FC = () => {
     }, [isScanning, setProgress, reset]);
 
     return (
-        <Card className="w-full md:w-[30%]">
+        <Card className="w-full md:w-[30%] border-none shadow-none">
             <CardContent className="flex flex-col gap-4 pt-6">
                 <Button
                     className="w-full flex items-center justify-between gap-2 h-12 relative overflow-hidden transition-colors"
