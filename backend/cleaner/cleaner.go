@@ -3,14 +3,12 @@ package cleaner
 import (
 	"fmt"
 	"github.com/rs/zerolog"
-	"goclean/config"
-	"goclean/db"
+	db "goclean/db3"
 	"goclean/log"
 	"goclean/models"
 	"goclean/previewer"
 	"math"
 	"os"
-	"path"
 	"runtime"
 	"sort"
 	"sync"
@@ -18,9 +16,8 @@ import (
 )
 
 type Cleaner struct {
-	logger    zerolog.Logger
-	previewer *previewer.FilePreviewer
-	db        *db.DB
+	logger zerolog.Logger
+	db     *db.DB
 }
 
 var fileInfoResponsePool = sync.Pool{
@@ -31,9 +28,8 @@ var fileInfoResponsePool = sync.Pool{
 
 func NewCleaner() *Cleaner {
 	c := &Cleaner{
-		db:        db.GetDB(),
-		logger:    log.Logger,
-		previewer: previewer.NewFilePreviewer(path.Join(config.GocleanPath, config.PreviewFolderName)),
+		db:     db.GetDB(),
+		logger: log.Logger,
 	}
 	return c
 }
@@ -57,7 +53,7 @@ func (c *Cleaner) FindSameFiles() ([]models.FileGroupResponse, error) {
 	c.logger.Info().Msg("Starting duplicate files search")
 	defer runtime.GC()
 
-	hashMap, err := c.db.FindDuplicateFilesByHash() // 修改：替换 FindFilesByQuery，使用新的数据库方法
+	hashMap, err := c.db.FindSameFilesByHash() // 修改：替换 FindFilesByQuery，使用新的数据库方法
 	if err != nil {
 		c.logger.Error().Err(err).Msg("Failed to query duplicate files")
 		return nil, fmt.Errorf("failed to query duplicate files: %v", err) // 修改：更新错误信息
@@ -605,26 +601,82 @@ func (c *Cleaner) DeleteFilesFromSystem(ids []uint32) error {
 	return nil
 }
 
-func (c *Cleaner) GeneratePreviewByID(fileID uint32) ([]byte, error) {
-	c.logger.Info().Uint32("file_id", fileID).Msg("Generating preview for file")
-	defer runtime.GC()
+// GenerateMiniPreviewByID generates a mini preview for a file by its ID
+func (c *Cleaner) GenerateMiniPreviewByID(fileID uint32) (previewer.PreviewType, []byte, error) {
+	c.logger.Debug().Uint32("file_id", fileID).Msg("Generating mini preview")
 
-	// Fetch the file info by ID
+	// Retrieve file info from database
 	fileInfo, err := c.db.FindFileByID(fileID)
 	if err != nil {
-		c.logger.Error().Err(err).Uint32("file_id", fileID).Msg("Failed to fetch file info")
-		return nil, fmt.Errorf("failed to fetch file info: %v", err)
+		c.logger.Error().Err(err).Uint32("file_id", fileID).Msg("File not found in database")
+		return "", nil, fmt.Errorf("file not found: %v", err)
 	}
 
-	// Generate preview using ClearPreview
-	img, err := c.previewer.GenerateClearPreview(fileInfo.Path)
+	// Check if mini preview already exists
+	if len(fileInfo.Preview.MiniPreview) > 0 {
+		c.logger.Debug().Uint32("file_id", fileID).Msg("Returning existing mini preview")
+		return previewer.PreviewType(fileInfo.Preview.Type), fileInfo.Preview.MiniPreview, nil
+	}
+
+	// Generate new mini preview
+	previewType, previewData, err := previewer.GenerateMiniPreview(fileInfo.Path)
 	if err != nil {
-		c.logger.Error().Err(err).Str("path", fileInfo.Path).Msg("Failed to generate preview")
-		return nil, fmt.Errorf("failed to generate preview: %v", err)
+		c.logger.Error().Err(err).Uint32("file_id", fileID).Msg("Failed to generate mini preview")
+		return "", nil, fmt.Errorf("failed to generate mini preview: %v", err)
 	}
 
-	c.logger.Info().Uint32("file_id", fileID).Str("path", fileInfo.Path).Msg("Successfully generated preview")
-	return img, nil
+	// Update preview in database
+	fileInfo.Preview.Type = string(previewType)
+	fileInfo.Preview.MiniPreview = previewData
+	if previewType == previewer.Text {
+		fileInfo.Preview.FullPreview = previewData
+	}
+
+	if err = c.db.UpdateFilePreview(fileID, &fileInfo.Preview); err != nil {
+		c.logger.Error().Err(err).Uint32("file_id", fileID).Msg("Failed to update mini preview in database")
+	}
+
+	c.logger.Info().Uint32("file_id", fileID).Msg("Generated and saved mini preview")
+	return previewType, previewData, nil
+}
+
+// GenerateFullPreviewByID generates a full preview for a file by its ID
+func (c *Cleaner) GenerateFullPreviewByID(fileID uint32) (previewer.PreviewType, []byte, error) {
+	c.logger.Debug().Uint32("file_id", fileID).Msg("Generating full preview")
+
+	// Retrieve file info from database
+	fileInfo, err := c.db.FindFileByID(fileID)
+	if err != nil {
+		c.logger.Error().Err(err).Uint32("file_id", fileID).Msg("File not found in database")
+		return "", nil, fmt.Errorf("file not found: %v", err)
+	}
+
+	// Check if full preview already exists
+	if len(fileInfo.Preview.FullPreview) > 0 {
+		c.logger.Debug().Uint32("file_id", fileID).Msg("Returning existing full preview")
+		return previewer.PreviewType(fileInfo.Preview.Type), fileInfo.Preview.FullPreview, nil
+	}
+
+	// Generate new full preview
+	previewType, previewData, err := previewer.GenerateFullPreview(fileInfo.Path)
+	if err != nil {
+		c.logger.Error().Err(err).Uint32("file_id", fileID).Msg("Failed to generate full preview")
+		return "", nil, fmt.Errorf("failed to generate full preview: %v", err)
+	}
+
+	// Update preview in database
+	fileInfo.Preview.Type = string(previewType)
+	fileInfo.Preview.FullPreview = previewData
+	if previewType == previewer.Text {
+		fileInfo.Preview.MiniPreview = previewData
+	}
+
+	if err = c.db.UpdateFilePreview(fileID, &fileInfo.Preview); err != nil {
+		c.logger.Error().Err(err).Uint32("file_id", fileID).Msg("Failed to update full preview in database")
+	}
+
+	c.logger.Info().Uint32("file_id", fileID).Msg("Generated and saved full preview")
+	return previewType, previewData, nil
 }
 
 func calculateTotalSize(files []*models.FileInfo) int64 {

@@ -2,14 +2,12 @@ package api
 
 import (
 	"embed"
-	"encoding/base64"
 	"fmt"
 	"github.com/gofiber/fiber/v3"
 	"goclean/cleaner"
-	"goclean/config"
 	"goclean/log"
+	"goclean/previewer"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -131,8 +129,8 @@ func (a *API) setupRoutes() {
 	a.app.Get("/api/large-files", a.getLargeFiles)
 	a.app.Get("/api/similar-images", a.getSimilarImages)
 	a.app.Get("/api/deleted-files", a.getDeletedFiles)
-	a.app.Get("/api/clear-preview/:fileID", a.getClearPreviewByID)
-	a.app.Get("/api/preview/:filename", a.getFilePreview)
+	a.app.Get("/api/mini-preview/:fileID", a.getFileMiniPreview)
+	a.app.Get("/api/full-preview/:fileID", a.getFileFullPreview)
 	a.app.Post("/api/files-by-type", a.getFilesByType)
 
 	// 删除操作端点
@@ -158,70 +156,9 @@ func (a *API) Start(port string) error {
 	return nil
 }
 
-// getFilePreview 获取预览文件夹中的文件内容（图片或文本）
-func (a *API) getFilePreview(c fiber.Ctx) error {
-	log.Debug().Msg("Processing file preview request")
-
-	filename := c.Params("filename")
-	if filename == "" {
-		log.Error().Msg("No filename provided for preview")
-		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
-			"error": "Filename is required",
-		})
-	}
-
-	// 构建预览文件夹路径
-	previewPath := filepath.Join(config.GocleanPath, config.PreviewFolderName, filename)
-	log.Debug().Str("path", previewPath).Msg("Attempting to read preview file")
-
-	// 读取文件内容
-	content, err := os.ReadFile(previewPath)
-	if err != nil {
-		log.Error().Err(err).Str("filename", filename).Msg("Failed to read preview file")
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
-			"error": "Failed to read file",
-		})
-	}
-
-	// 判断文件类型
-	ext := strings.ToLower(filepath.Ext(filename))
-	log.Debug().Str("extension", ext).Msg("Determining file type")
-
-	switch ext {
-	case ".jpg":
-		// 对于图片，返回base64编码
-		contentType := "image/" + strings.TrimPrefix(ext, ".")
-		if ext == ".jpg" {
-			contentType = "image/jpeg"
-		}
-		base64Content := base64.StdEncoding.EncodeToString(content)
-
-		log.Info().Str("filename", filename).Msg("Returning image preview")
-		return c.JSON(fiber.Map{
-			"type":        "image",
-			"contentType": contentType,
-			"content":     base64Content,
-		})
-
-	case ".txt":
-		// 对于文本文件，直接返回内容
-		log.Info().Str("filename", filename).Msg("Returning text preview")
-		return c.JSON(fiber.Map{
-			"type":        "text",
-			"contentType": "text/plain",
-			"content":     string(content),
-		})
-
-	default:
-		log.Error().Str("filename", filename).Str("extension", ext).Msg("Unsupported file type for preview")
-		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
-			"error": "Unsupported file type",
-		})
-	}
-}
-
-func (a *API) getClearPreviewByID(c fiber.Ctx) error {
-	log.Debug().Msg("Processing clear preview request")
+// getFileMiniPreview 获取文件的迷你预览
+func (a *API) getFileMiniPreview(c fiber.Ctx) error {
+	log.Debug().Msg("Processing mini preview request")
 
 	fileID := c.Params("fileID")
 	if fileID == "" {
@@ -231,28 +168,100 @@ func (a *API) getClearPreviewByID(c fiber.Ctx) error {
 		})
 	}
 
-	num, err := strconv.ParseUint(fileID, 10, 32)
+	id, err := strconv.ParseUint(fileID, 10, 32)
 	if err != nil {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
-			"error": err.Error(),
+			"error": "Invalid file ID format",
 		})
 	}
 
-	id := uint32(num)
-
-	// 使用 cleaner 获取预览图像的字节数据
-	imgBytes, err := a.cleaner.GeneratePreviewByID(id)
+	// Generate mini preview using Cleaner
+	previewType, previewData, err := a.cleaner.GenerateMiniPreviewByID(uint32(id))
 	if err != nil {
-		log.Error().Err(err).Str("file_id", fileID).Msg("Failed to generate clear preview")
+		log.Error().Err(err).Str("file_id", fileID).Msg("Failed to generate mini preview")
+		if err.Error() == "file not found" {
+			return c.Status(fiber.StatusNotFound).JSON(fiber.Map{
+				"error": "File not found",
+			})
+		}
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
-			"error": "Failed to generate clear preview: " + err.Error(),
+			"error": "Failed to generate mini preview",
 		})
 	}
 
-	// 设置响应头并返回二进制图像数据
-	c.Set("Content-Type", "image/jpeg")
-	log.Info().Str("file_id", fileID).Msg("Returning clear image preview")
-	return c.Send(imgBytes)
+	// Return response based on preview type
+	switch previewType {
+	case previewer.Image:
+		contentType := "image/jpeg" // Default to JPEG as it's the common format for previews
+		log.Info().Str("file_id", fileID).Msg("Returning mini image preview")
+		c.Set("Content-Type", contentType)
+		return c.Send(previewData)
+
+	case previewer.Text:
+		log.Info().Str("file_id", fileID).Msg("Returning mini text preview")
+		c.Set("Content-Type", "text/plain")
+		return c.Send(previewData)
+
+	default:
+		log.Error().Str("file_id", fileID).Str("type", string(previewType)).Msg("Unsupported preview type")
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"error": "Unsupported preview type",
+		})
+	}
+}
+
+// getFileFullPreview 获取文件的清晰预览
+func (a *API) getFileFullPreview(c fiber.Ctx) error {
+	log.Debug().Msg("Processing full preview request")
+
+	fileID := c.Params("fileID")
+	if fileID == "" {
+		log.Error().Msg("No file ID provided")
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"error": "File ID is required",
+		})
+	}
+
+	id, err := strconv.ParseUint(fileID, 10, 32)
+	if err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"error": "Invalid file ID format",
+		})
+	}
+
+	// Generate full preview using Cleaner
+	previewType, previewData, err := a.cleaner.GenerateFullPreviewByID(uint32(id))
+	if err != nil {
+		log.Error().Err(err).Str("file_id", fileID).Msg("Failed to generate full preview")
+		if err.Error() == "file not found" {
+			return c.Status(fiber.StatusNotFound).JSON(fiber.Map{
+				"error": "File not found",
+			})
+		}
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+			"error": "Failed to generate full preview",
+		})
+	}
+
+	// Return response based on preview type
+	switch previewType {
+	case previewer.Image:
+		contentType := "image/jpeg" // Default to JPEG as it's the common format for previews
+		log.Info().Str("file_id", fileID).Msg("Returning full image preview")
+		c.Set("Content-Type", contentType)
+		return c.Send(previewData)
+
+	case previewer.Text:
+		log.Info().Str("file_id", fileID).Msg("Returning full text preview")
+		c.Set("Content-Type", "text/plain")
+		return c.Send(previewData)
+
+	default:
+		log.Error().Str("file_id", fileID).Str("type", string(previewType)).Msg("Unsupported preview type")
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"error": "Unsupported preview type",
+		})
+	}
 }
 
 // getScanStatus 获取当前扫描进度

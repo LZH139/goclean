@@ -9,12 +9,11 @@ import (
 	db "goclean/db3"
 	"goclean/log"
 	"goclean/models"
-	"goclean/previewer"
+	"goclean/tracker"
 	"goclean/utils"
 	"io/fs"
 	"math"
 	"os"
-	"path"
 	"path/filepath"
 	"runtime"
 	"sort"
@@ -49,33 +48,29 @@ type Scanner struct {
 	scanMutex      sync.Mutex
 	isScanning     bool
 	scanProgress   ScanProgress
-	previewer      *previewer.FilePreviewer
 	idGenerator    *utils.IDGenerator
 	workerCount    int
 	db             *db.DB
-	largeImageSem  *sync.Mutex
 	pathTree       *utils.SafeART
 	bloomFilter    *bloom.BloomFilter
-	timeTracker    *TimeTracker
+	timeTracker    *tracker.TimeTracker
 }
 
 // NewScanner creates a new Scanner instance
 func NewScanner(rootDir string) *Scanner {
 	logger := log.Logger
-	boltdb := db.GetDB()
+	dbb := db.GetDB()
 
 	s := &Scanner{
 		rootDir:        rootDir,
 		logger:         logger,
 		ignorePathList: []string{},
-		previewer:      previewer.NewFilePreviewer(path.Join(config.GocleanPath, config.PreviewFolderName)),
 		workerCount:    runtime.NumCPU(),
-		largeImageSem:  &sync.Mutex{},
-		db:             boltdb,
+		db:             dbb,
 		idGenerator:    utils.NewIDGenerator(),
 		pathTree:       utils.NewSafeART(),
 		bloomFilter:    nil,
-		timeTracker:    NewTimeTracker(config.EnableTimeTracking), // Enable time tracking; set to false in production
+		timeTracker:    tracker.GetTimeTracker(),
 	}
 
 	gocleanAbsPath, err := filepath.Abs(config.GocleanPath)
@@ -191,9 +186,9 @@ func (s *Scanner) Scan() error {
 	}
 
 	s.pathTree.Reset()
-	s.timeTracker.StartTotal()
+	s.timeTracker.StartStep("scan")
 	defer s.timeTracker.PrintSummary()
-	defer s.timeTracker.EndTotal()
+	defer s.timeTracker.EndStep("scan")
 
 	s.setScanStart(0)
 	defer s.setScanEnd()
@@ -239,25 +234,12 @@ func (s *Scanner) Scan() error {
 
 	scanWg.Wait()
 	close(taskChan)
-	fmt.Println(1)
 
 	workerWg.Wait()
 	close(resultChan)
-	fmt.Println(2)
 
 	collectWg.Wait()
 	s.timeTracker.EndStep("Process Files")
-	fmt.Println(3)
-
-	s.timeTracker.StartStep("Build Indexes")
-	err = s.db.BuildAllIndexes()
-	if err != nil {
-		s.logger.Error().Err(err).Msg("Failed to build all indexes")
-		return fmt.Errorf("failed to build all indexes: %v", err)
-	}
-	s.timeTracker.EndStep("Build Indexes")
-
-	fmt.Println(4)
 
 	s.timeTracker.StartStep("Clean and Calculate Stats")
 	err = s.CleanAndCalculateStats()
@@ -266,8 +248,6 @@ func (s *Scanner) Scan() error {
 		return fmt.Errorf("failed to clean non-existent files and calculate statistics: %v", err)
 	}
 	s.timeTracker.EndStep("Clean and Calculate Stats")
-
-	fmt.Println(5)
 
 	s.bloomFilter = nil
 	s.pathTree.Reset()
@@ -338,43 +318,40 @@ func (s *Scanner) worker(id int, taskChan <-chan FileTask, resultChan chan<- Fil
 
 		s.updateScanProgress(fPath)
 
-		var fileInfo *models.FileInfo
-		s.timeTracker.TrackFile(fPath, func() {
+		s.timeTracker.Track("worker", fPath, func() {
+
+			var fOldInfo utils.IDCompact
+			// 检查文件是否已存在且未更改
 			value, found := s.pathTree.Search(art.Key(fPath))
 			if found {
-				fOldInfo := value.(utils.IDCompact)
+				fOldInfo = value.(utils.IDCompact)
 				if fInfo.ModTime().Unix() == fOldInfo.GetModTime() {
 					s.logger.Debug().Int("worker_id", id).Str("fPath", fPath).Msg("File unchanged (by modtime), skipping")
 					return
 				}
+			}
 
-				var hash uint64
-				s.timeTracker.TrackFunction("CalculateFileHash", fPath, func() {
-					var err error
-					hash, err = utils.FastCalculateFileHash(fPath)
-					if err != nil {
-						s.logger.Error().Err(err).Str("fPath", fPath).Msg("Failed to calculate file hash")
-						hash = 0
-					}
-				})
+			// 计算文件哈希
+			var hash uint64
+			var err error
+			s.timeTracker.Track("CalculateFileHash", fPath, func() {
+				hash, err = utils.CalculateFileHash(fPath)
+				if err != nil {
+					s.logger.Error().Err(err).Str("fPath", fPath).Msg("Failed to calculate file hash")
+					hash = 0
+				}
+			})
 
-				fileInfo = s.createFileInfo(fInfo, fPath, hash, fType)
+			// 创建 FileInfo
+			var fileInfo *models.FileInfo
+			fileInfo = s.createFileInfo(fInfo, fPath, hash, fType)
+			if found {
 				fileInfo.ID = fOldInfo.GetID()
 			} else {
-				var hash uint64
-				s.timeTracker.TrackFunction("CalculateFileHash", fPath, func() {
-					var err error
-					hash, err = utils.FastCalculateFileHash(fPath)
-					if err != nil {
-						s.logger.Error().Err(err).Str("fPath", fPath).Msg("Failed to calculate file hash")
-						hash = 0
-					}
-				})
-
-				fileInfo = s.createFileInfo(fInfo, fPath, hash, fType)
 				fileInfo.ID, _ = s.idGenerator.NextID()
 			}
 
+			// 返回结果
 			task.FileInfo = fileInfo
 			task.Error = nil
 			resultChan <- task
@@ -383,35 +360,39 @@ func (s *Scanner) worker(id int, taskChan <-chan FileTask, resultChan chan<- Fil
 	}
 }
 
+// collectResults 收集并批量保存文件扫描结果
 func (s *Scanner) collectResults(resultChan <-chan FileTask, wg *sync.WaitGroup) {
 	defer wg.Done()
 	s.logger.Info().Msg("Collector goroutine started")
 
 	const batchSize = 5000
 	fileInfos := make([]*models.FileInfo, 0, batchSize)
+
+	// 保存文件信息批次并记录日志
+	saveBatch := func(infos []*models.FileInfo) {
+		s.timeTracker.StartStep("saveBatch")
+		if len(infos) == 0 {
+			return
+		}
+		s.logger.Debug().Int("batch_size", len(infos))
+
+		err := s.db.SaveFiles(infos)
+		if err != nil {
+			s.logger.Error().Err(err)
+		}
+		s.logger.Info().Msg("Saved file info batch")
+		s.timeTracker.EndStep("saveBatch")
+	}
+
 	for result := range resultChan {
 		fileInfos = append(fileInfos, result.FileInfo)
 		if len(fileInfos) >= batchSize {
-			err := s.db.InsertFiles(fileInfos)
-			if err != nil {
-				s.logger.Error().Err(err).Int("batch_size", len(fileInfos)).Msg("Failed to save file info batch")
-			} else {
-				s.logger.Debug().Int("batch_size", len(fileInfos)).Msg("Successfully saved file info batch")
-			}
-			fileInfos = fileInfos[:0]
-			runtime.GC()
+			saveBatch(fileInfos)
+			fileInfos = fileInfos[:0] // 复用切片
 		}
 	}
 
-	if len(fileInfos) > 0 {
-		err := s.db.InsertFiles(fileInfos)
-		if err != nil {
-			s.logger.Error().Err(err).Int("batch_size", len(fileInfos)).Msg("Failed to save remaining file info batch")
-		} else {
-			s.logger.Debug().Int("batch_size", len(fileInfos)).Msg("Successfully saved remaining file info batch")
-		}
-	}
-
+	saveBatch(fileInfos)
 	s.logger.Info().Msg("Collector goroutine completed")
 }
 
@@ -428,84 +409,70 @@ func (s *Scanner) CleanAndCalculateStats() error {
 		count int
 		size  int64
 	})
-	totalFiles := 0
-	totalSize := int64(0)
+	totalFiles, totalSize := 0, int64(0)
 
 	err := s.db.IterateFiles(func(batchFiles []models.FileInfo) error {
 		for _, file := range batchFiles {
 			if !s.bloomFilter.TestString(file.Path) && !file.IsDelete {
 				toDelete = append(toDelete, file.ID)
 			}
-
-			if file.IsDelete {
-				continue
+			if !file.IsDelete {
+				stats := typeStats[file.Type]
+				stats.count++
+				stats.size += file.Size
+				typeStats[file.Type] = stats
+				totalFiles++
+				totalSize += file.Size
 			}
-			typeStats[file.Type] = struct {
-				count int
-				size  int64
-			}{
-				count: typeStats[file.Type].count + 1,
-				size:  typeStats[file.Type].size + file.Size,
-			}
-			totalFiles++
-			totalSize += file.Size
 		}
 		return nil
 	})
 	if err != nil {
-		s.logger.Error().Err(err).Msg("Failed to iterate files for cleaning and statistics")
-		return fmt.Errorf("failed to iterate files: %v", err)
+		s.logger.Error().Err(err).Msg("Failed to iterate files")
+		return fmt.Errorf("failed to iterate files: %w", err)
 	}
 
 	if len(toDelete) > 0 {
-		err = s.db.DeleteFileInfos(toDelete)
-		if err != nil {
+		if err := s.db.DeleteFileInfos(toDelete); err != nil {
 			s.logger.Error().Err(err).Int("files_to_delete", len(toDelete)).Msg("Failed to delete file infos")
-			return fmt.Errorf("failed to delete file infos: %v", err)
+			return fmt.Errorf("failed to delete file infos: %w", err)
 		}
-		s.logger.Info().Int("deleted_files", len(toDelete)).Msg("Successfully deleted non-existent file records")
+		s.logger.Info().Int("deleted_files", len(toDelete)).Msg("Deleted non-existent file records")
 	} else {
-		s.logger.Info().Msg("No non-existent file records found to delete")
+		s.logger.Info().Msg("No non-existent file records to delete")
 	}
 
 	fileStats := make([]models.FileTypePieData, 0, len(typeStats))
-	if totalFiles > 0 {
-		for ext, stats := range typeStats {
-			percentage := (float64(stats.count) / float64(totalFiles)) * 100
-			percentage = math.Round(percentage*10) / 10
-			fileStats = append(fileStats, models.FileTypePieData{
-				Extension:   ext,
-				Files:       stats.count,
-				Percentage:  percentage,
-				SizeInBytes: stats.size,
-			})
-		}
-		sort.Slice(fileStats, func(i, j int) bool {
-			return fileStats[i].Files > fileStats[j].Files
+	for ext, stats := range typeStats {
+		percentage := math.Round(float64(stats.count)*1000/float64(totalFiles)) / 10
+		fileStats = append(fileStats, models.FileTypePieData{
+			Extension:   ext,
+			Files:       stats.count,
+			Percentage:  percentage,
+			SizeInBytes: stats.size,
 		})
 	}
+	sort.Slice(fileStats, func(i, j int) bool {
+		return fileStats[i].Files > fileStats[j].Files
+	})
 
-	result := models.FileDistribution{
-		Files:           totalFiles,
-		SizeInBytes:     totalSize,
-		FileTypePieData: fileStats,
-	}
-
-	systemInfo := models.SystemInfo{
+	err = s.db.SaveSystemInfo(&models.SystemInfo{
 		ID:           config.SystemInfoId,
 		LastScanTime: time.Now(),
-		FileStat:     result,
-	}
-
-	err = s.db.SaveSystemInfo(&systemInfo)
+		FileStat: models.FileDistribution{
+			Files:           totalFiles,
+			SizeInBytes:     totalSize,
+			FileTypePieData: fileStats,
+		},
+	})
 	if err != nil {
 		s.logger.Error().Err(err).Msg("Failed to save system info")
-		return fmt.Errorf("failed to save system info: %v", err)
+		return fmt.Errorf("failed to save system info: %w", err)
 	}
 
 	s.logger.Info().
-		Int("total_files", result.Files).
-		Int64("total_size", result.SizeInBytes).
+		Int("total_files", totalFiles).
+		Int64("total_size", totalSize).
 		Int("deleted_files", len(toDelete)).
 		Msg("Completed file cleaning and statistics")
 	return nil
@@ -524,73 +491,28 @@ func (s *Scanner) createFileInfo(fileInfo fs.FileInfo, path string, hash uint64,
 		Hash:    hash,
 		Icon:    0,
 		Preview: models.Preview{
-			Type: "",
-			Data: nil,
+			Type:        "",
+			MiniPreview: nil,
+			FullPreview: nil,
 		},
 		IsDelete: false,
 	}
 
 	if fileType.IsImage() {
-		pixelCount, err := utils.GetImagePixel(path)
-		if err != nil {
-			s.logger.Error().Err(err).Msgf("Failed to get pixel for %s", path)
-		}
-
-		if fileInfo.Size() >= config.MaxPicThreshold || pixelCount >= config.MaxPixelCount {
-			return &fileInfoModel
-		}
-
-		needsLock := fileInfo.Size() > config.LargePicThreshold || pixelCount > config.LargePixelCount
-
-		if needsLock {
-			s.largeImageSem.Lock()
-			defer s.largeImageSem.Unlock()
-		}
 
 		var imageHash uint64
-		//var previewData []byte
-		s.timeTracker.TrackFunction("GetImagePreview", path, func() {
-			//var err error
-			//imageHash, previewData, err = utils.GetImagePreview(path)
-			//if err != nil {
-			//	s.logger.Error().Err(err).Msgf("Failed to generate image preview for %s", path)
-			//}
-
-			var err error
+		var err error
+		s.timeTracker.Track("GetImageHash", path, func() {
 			imageHash, err = utils.GetImageHash(path)
 			if err != nil {
 				s.logger.Error().Err(err).Msgf("Failed to generate image preview for %s", path)
 			}
+
 		})
 
 		if err == nil {
-			//fileInfoModel.Preview = models.Preview{
-			//	Data: previewData,
-			//	Type: "image",
-			//}
-			//s.timeTracker.TrackFunction("PreviewCompress", path, func() {
-			//	_ = fileInfoModel.Preview.Compress()
-			//})
 			fileInfoModel.Icon = imageHash
 		}
-	} else {
-
-		var p models.Preview
-		var err error
-
-		s.timeTracker.TrackFunction("GeneratePreview", path, func() {
-			p, err = s.previewer.GeneratePreview(path)
-			if err != nil {
-				s.logger.Error().
-					Str("error", fmt.Sprintf("%.100s", err.Error())).
-					Msg(fmt.Sprintf("%s Failed to generate preview: %.50s", path, err.Error()))
-			}
-		})
-
-		s.timeTracker.TrackFunction("PreviewCompress", path, func() {
-			_ = p.Compress()
-		})
-		fileInfoModel.Preview = p
 	}
 
 	return &fileInfoModel

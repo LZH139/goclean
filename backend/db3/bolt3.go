@@ -3,7 +3,7 @@ package db3
 import (
 	"bytes"
 	"encoding/binary"
-	"encoding/json"
+	"fmt"
 	"github.com/cockroachdb/pebble"
 	"github.com/corona10/goimagehash"
 	"github.com/pkg/errors"
@@ -11,9 +11,7 @@ import (
 	"goclean/config"
 	"goclean/models"
 	"goclean/utils"
-	"runtime"
-	"sync"
-	"sync/atomic"
+	"sort"
 )
 
 // 常量定义
@@ -38,8 +36,6 @@ var (
 	PrefixDeleteIndex = []byte("D:")  // 删除状态索引
 	PrefixPathIndex   = []byte("P:")  // 路径索引
 	PrefixSystemInfo  = []byte("SS:") // 系统信息
-
-	MaxWorkers = runtime.NumCPU() / 2 // 限制并发线程数
 
 	ErrFileNotFound       = errors.New("file not found")
 	ErrSystemInfoNotFound = errors.New("system info not found")
@@ -86,7 +82,7 @@ func (fdb *DB) GetSystemInfo() (*models.SystemInfo, error) {
 	}
 	defer closer.Close()
 
-	if err := json.Unmarshal(data, &systemInfo); err != nil {
+	if err = msgpack.Unmarshal(data, &systemInfo); err != nil {
 		return nil, err
 	}
 	return &systemInfo, nil
@@ -94,25 +90,21 @@ func (fdb *DB) GetSystemInfo() (*models.SystemInfo, error) {
 
 // SaveSystemInfo 保存 SystemInfo
 func (fdb *DB) SaveSystemInfo(systemInfo *models.SystemInfo) error {
-	data, err := json.Marshal(systemInfo)
+	data, err := msgpack.Marshal(systemInfo)
 	if err != nil {
 		return err
 	}
 	key := append(PrefixSystemInfo, []byte(systemInfo.ID)...)
-	return fdb.db.Set(key, data, pebble.Sync) // 同步写入确保一致性
+	return fdb.db.Set(key, data, pebble.Sync)
 }
 
-// Close 关闭数据库
-func (fdb *DB) Close() error {
-	return fdb.db.Close()
-}
-
-// InsertFiles 仅插入文件信息到主存储，不构建索引
-func (fdb *DB) InsertFiles(files []*models.FileInfo) error {
+// SaveFiles 插入文件并构建所有索引
+func (fdb *DB) SaveFiles(files []*models.FileInfo) error {
 	batch := fdb.db.NewBatch()
 	defer batch.Close()
 
 	for _, f := range files {
+		// 1. 主文件记录
 		data, err := msgpack.Marshal(f)
 		if err != nil {
 			return err
@@ -121,101 +113,51 @@ func (fdb *DB) InsertFiles(files []*models.FileInfo) error {
 		if err := batch.Set(key, data, nil); err != nil {
 			return err
 		}
-	}
-	return batch.Commit(pebble.NoSync) // 异步写入提升性能
-}
 
-// BuildAllIndexes 为所有文件构建索引
-func (fdb *DB) BuildAllIndexes() error {
-	return fdb.IterateFiles(func(batch []models.FileInfo) error {
-		batchDB := fdb.db.NewBatch()
-		defer batchDB.Close()
+		// 2. HashIndex
+		hashKey := utils.Uint64ToBytes(f.Hash)
+		if err := fdb.addIndex(batch, PrefixHashIndex, hashKey, f.ID); err != nil {
+			return err
+		}
 
-		for _, f := range batch {
-			// HashIndex
-			hashKey := utils.Uint64ToBytes(f.Hash)
-			if err := fdb.updateIndex(batchDB, PrefixHashIndex, hashKey, f.ID); err != nil {
-				return err
-			}
+		// 3. TypeIndex
+		typeKey := []byte(f.Type)
+		if err := fdb.addIndex(batch, PrefixTypeIndex, typeKey, f.ID); err != nil {
+			return err
+		}
 
-			// TypeIndex
-			if err := fdb.updateIndex(batchDB, PrefixTypeIndex, []byte(f.Type), f.ID); err != nil {
-				return err
-			}
+		// 4. DeleteIndex
+		deleteKey := []byte{0}
+		if f.IsDelete {
+			deleteKey[0] = 1
+		}
+		if err := fdb.addIndex(batch, PrefixDeleteIndex, deleteKey, f.ID); err != nil {
+			return err
+		}
 
-			// IsDeleteIndex
-			isDeleteKey := []byte{0}
-			if f.IsDelete {
-				isDeleteKey = []byte{1}
-			}
-			if err := fdb.updateIndex(batchDB, PrefixDeleteIndex, isDeleteKey, f.ID); err != nil {
-				return err
-			}
-
-			// IconIndex
-			iconBytes := make([]byte, 8)
-			binary.BigEndian.PutUint64(iconBytes, f.Icon)
-			if err := fdb.updateIndex(batchDB, PrefixIconIndex, iconBytes, f.ID); err != nil {
-				return err
-			}
-
-			// SizeIndex
-			sizeGroup := getSizeGroup(f.Size)
-			if err := fdb.updateIndex(batchDB, PrefixSizeIndex, []byte(sizeGroup), f.ID); err != nil {
-				return err
-			}
-
-			// PathIndex
-			if err := fdb.updateIndex(batchDB, PrefixPathIndex, []byte(f.Path), f.ID); err != nil {
+		// 5. IconIndex
+		if f.Icon != 0 {
+			iconKey := make([]byte, 8)
+			binary.BigEndian.PutUint64(iconKey, f.Icon)
+			if err := fdb.addIndex(batch, PrefixIconIndex, iconKey, f.ID); err != nil {
 				return err
 			}
 		}
-		return batchDB.Commit(pebble.NoSync)
-	})
-}
 
-// updateIndex 更新索引
-func (fdb *DB) updateIndex(batch *pebble.Batch, prefix, keyPart []byte, id uint32) error {
-	idBytes := utils.Uint32ToBytes(id)
-	compositeKey := make([]byte, len(prefix)+len(keyPart)+IDLength)
-	copy(compositeKey[:len(prefix)], prefix)
-	copy(compositeKey[len(prefix):len(prefix)+len(keyPart)], keyPart)
-	copy(compositeKey[len(prefix)+len(keyPart):], idBytes)
-	return batch.Set(compositeKey, nil, nil)
-}
+		// 6. SizeIndex
+		sizeGroup := []byte(getSizeGroup(f.Size))
+		if err := fdb.addIndex(batch, PrefixSizeIndex, sizeGroup, f.ID); err != nil {
+			return err
+		}
 
-// deleteFromIndex 从索引中删除
-func (fdb *DB) deleteFromIndex(batch *pebble.Batch, prefix, keyPart []byte, id uint32) error {
-	idBytes := utils.Uint32ToBytes(id)
-	compositeKey := make([]byte, len(prefix)+len(keyPart)+IDLength)
-	copy(compositeKey[:len(prefix)], prefix)
-	copy(compositeKey[len(prefix):len(prefix)+len(keyPart)], keyPart)
-	copy(compositeKey[len(prefix)+len(keyPart):], idBytes)
-	return batch.Delete(compositeKey, nil)
-}
-
-// getSizeGroup 根据文件大小返回分组
-func getSizeGroup(size int64) string {
-	switch {
-	case size > 1*TB:
-		return ">1TB"
-	case size > 500*GB:
-		return ">500GB"
-	case size > 100*GB:
-		return ">100GB"
-	case size > 10*GB:
-		return ">10GB"
-	case size > 1*GB:
-		return ">1GB"
-	case size > 500*MB:
-		return ">500MB"
-	case size > 100*MB:
-		return ">100MB"
-	case size > 50*MB:
-		return ">50MB"
-	default:
-		return "<50MB"
+		// 7. PathIndex
+		pathKey := []byte(f.Path)
+		if err := fdb.addIndex(batch, PrefixPathIndex, pathKey, f.ID); err != nil {
+			return err
+		}
 	}
+
+	return batch.Commit(pebble.NoSync)
 }
 
 // FindFileByPath 按路径查找文件
@@ -243,199 +185,246 @@ func (fdb *DB) FindFileByPath(path string) (*models.FileInfo, error) {
 	return nil, ErrPathNotFound
 }
 
-// FindDuplicateFilesByHash 按 Hash 查找重复文件
-func (fdb *DB) FindDuplicateFilesByHash() (map[string][]models.FileInfo, error) {
+// FindSameFilesByHash 按 Hash 查找重复文件
+func (fdb *DB) FindSameFilesByHash() (map[string][]models.FileInfo, error) {
+	// 结果映射，键为哈希文本表示，值为具有相同哈希的文件列表
 	result := make(map[string][]models.FileInfo)
-	iter, err := fdb.db.NewIter(&pebble.IterOptions{})
+
+	// 临时存储，记录每个哈希值对应的文件ID列表
+	hashToIDs := make(map[uint64][]uint32)
+
+	// 迭代哈希索引
+	iter, err := fdb.db.NewIter(&pebble.IterOptions{
+		LowerBound: PrefixHashIndex,
+		UpperBound: append(PrefixHashIndex, 0xff),
+	})
 	if err != nil {
 		return nil, err
 	}
 	defer iter.Close()
 
-	var currentHash []byte
-	var files []models.FileInfo
-
-	for iter.SeekGE(PrefixHashIndex); iter.Valid() && bytes.HasPrefix(iter.Key(), PrefixHashIndex); iter.Next() {
+	// 第一步：收集每个哈希值对应的所有文件ID
+	for iter.First(); iter.Valid(); iter.Next() {
 		key := iter.Key()
-		if len(key) != len(PrefixHashIndex)+HashLength+IDLength {
+		// 检查键的格式是否正确
+		if !bytes.HasPrefix(key, PrefixHashIndex) || len(key) != len(PrefixHashIndex)+HashLength+IDLength {
 			continue
 		}
-		hash := key[len(PrefixHashIndex) : len(key)-IDLength]
-		id := key[len(key)-IDLength:]
 
-		if currentHash != nil && !bytes.Equal(hash, currentHash) {
-			if len(files) > 1 {
-				result[string(currentHash)] = files
-			}
-			files = nil
+		// 从键中提取哈希值和文件ID
+		hashPart := key[len(PrefixHashIndex) : len(PrefixHashIndex)+HashLength]
+		idBytes := key[len(PrefixHashIndex)+HashLength:]
+
+		hash := binary.BigEndian.Uint64(hashPart)
+		id := binary.BigEndian.Uint32(idBytes)
+
+		// 将文件ID添加到对应哈希的列表中
+		hashToIDs[hash] = append(hashToIDs[hash], id)
+	}
+
+	// 第二步：只处理至少有两个文件（即重复）的哈希值
+	for hash, ids := range hashToIDs {
+		if len(ids) < 2 {
+			continue // 跳过只有一个文件的哈希值（非重复）
 		}
 
-		file, err := fdb.getFileByID(id)
+		// 获取这些文件的完整信息
+		files, err := fdb.getFilesByIDs(ids)
 		if err != nil {
 			return nil, err
 		}
-		files = append(files, *file)
-		currentHash = hash
-	}
 
-	if currentHash != nil && len(files) > 1 {
-		result[string(currentHash)] = files
+		// 跳过获取失败或只有一个文件的情况
+		if len(files) < 2 {
+			continue
+		}
+
+		// 根据文件路径排序，使结果更一致和可读
+		sort.Slice(files, func(i, j int) bool {
+			return files[i].Path < files[j].Path
+		})
+
+		// 将哈希值转换为字符串作为键（以16进制表示）
+		hashKey := fmt.Sprintf("%016x", hash)
+		result[hashKey] = files
 	}
 
 	return result, nil
 }
 
+// getFilesByIDs 批量获取文件信息
+func (fdb *DB) getFilesByIDs(ids []uint32) ([]models.FileInfo, error) {
+	var files []models.FileInfo
+	for _, id := range ids {
+		file, err := fdb.getFileByID(utils.Uint32ToBytes(id))
+		if err != nil {
+			continue
+		}
+		files = append(files, *file)
+	}
+	return files, nil
+}
+
 // FindSimilarFilesByIcon 按 Icon 查找相似文件
 func (fdb *DB) FindSimilarFilesByIcon() ([][]models.FileInfo, error) {
-	// 收集非零图标哈希
-	iconMap := make(map[uint64][][]byte)
-	iter, err := fdb.db.NewIter(&pebble.IterOptions{})
+	// 步骤1：收集所有非零图标哈希及其对应的文件ID
+	iconMap := make(map[uint64][]uint32)
+	iter, err := fdb.db.NewIter(&pebble.IterOptions{
+		LowerBound: PrefixIconIndex,
+		UpperBound: append(PrefixIconIndex, 0xff),
+	})
 	if err != nil {
 		return nil, err
 	}
 	defer iter.Close()
 
-	for iter.SeekGE(PrefixIconIndex); iter.Valid() && bytes.HasPrefix(iter.Key(), PrefixIconIndex); iter.Next() {
+	for iter.First(); iter.Valid(); iter.Next() {
 		key := iter.Key()
-		if len(key) != len(PrefixIconIndex)+IconHashLength+IDLength {
+		// 检查键的格式是否正确
+		if !bytes.HasPrefix(key, PrefixIconIndex) || len(key) != len(PrefixIconIndex)+IconHashLength+IDLength {
 			continue
 		}
-		iconHash := binary.BigEndian.Uint64(key[len(PrefixIconIndex) : len(PrefixIconIndex)+8])
+
+		// 从键中提取图标哈希值和文件ID
+		iconHashPart := key[len(PrefixIconIndex) : len(PrefixIconIndex)+IconHashLength]
+		idBytes := key[len(PrefixIconIndex)+IconHashLength:]
+
+		iconHash := binary.BigEndian.Uint64(iconHashPart)
+		id := binary.BigEndian.Uint32(idBytes)
+
+		// 跳过零值图标哈希
 		if iconHash == 0 {
 			continue
 		}
-		id := key[len(PrefixIconIndex)+IconHashLength:]
+
+		// 将文件ID添加到对应哈希的列表中
 		iconMap[iconHash] = append(iconMap[iconHash], id)
 	}
 
+	// 无有效图标时直接返回
 	if len(iconMap) == 0 {
 		return nil, nil
 	}
 
+	// 步骤2：提取哈希列表用于比较
 	hashes := make([]uint64, 0, len(iconMap))
 	for h := range iconMap {
 		hashes = append(hashes, h)
 	}
 
-	// 并查集
-	type dsu struct {
-		parent map[uint64]uint64
-		rank   map[uint64]int
-	}
+	// 步骤3：构建相似性图
+	// 使用邻接表表示图，连接点是相似的哈希值
+	similarityGraph := make(map[uint64][]uint64)
 
-	unionFind := &dsu{
-		parent: make(map[uint64]uint64, len(hashes)),
-		rank:   make(map[uint64]int, len(hashes)),
-	}
+	// 初始化图
 	for _, h := range hashes {
-		unionFind.parent[h] = h
-		unionFind.rank[h] = 1
+		similarityGraph[h] = []uint64{}
 	}
 
-	var find func(uint64) uint64
-	find = func(h uint64) uint64 {
-		if unionFind.parent[h] != h {
-			unionFind.parent[h] = find(unionFind.parent[h])
-		}
-		return unionFind.parent[h]
-	}
-
-	union := func(x, y uint64) {
-		rootX := find(x)
-		rootY := find(y)
-		if rootX == rootY {
-			return
-		}
-		if unionFind.rank[rootX] > unionFind.rank[rootY] {
-			unionFind.parent[rootY] = rootX
-		} else {
-			unionFind.parent[rootX] = rootY
-			if unionFind.rank[rootX] == unionFind.rank[rootY] {
-				unionFind.rank[rootY]++
+	// 构建相似性边
+	for i := 0; i < len(hashes)-1; i++ {
+		hash1 := hashes[i]
+		for j := i + 1; j < len(hashes); j++ {
+			hash2 := hashes[j]
+			// 如果两个哈希相似，添加边
+			if CompareImageIcons(hash1, hash2) {
+				similarityGraph[hash1] = append(similarityGraph[hash1], hash2)
+				similarityGraph[hash2] = append(similarityGraph[hash2], hash1)
 			}
 		}
 	}
 
-	// 并行比较
-	pairChan := make(chan [2]uint64, 256) // 减小缓冲区
-	var wg sync.WaitGroup
-	currentI := int32(-1)
-
-	for i := 0; i < MaxWorkers; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for {
-				i := atomic.AddInt32(&currentI, 1)
-				if i >= int32(len(hashes)-1) {
-					return
-				}
-				baseHash := hashes[i]
-				for j := i + 1; j < int32(len(hashes)); j++ {
-					compareHash := hashes[j]
-					if CompareImageHashes(baseHash, compareHash, SimThreshold) {
-						pairChan <- [2]uint64{baseHash, compareHash}
-					}
-				}
-			}
-		}()
-	}
-
-	go func() {
-		wg.Wait()
-		close(pairChan)
-	}()
-
-	for pair := range pairChan {
-		union(pair[0], pair[1])
-	}
-
-	// 构建分组
-	groups := make(map[uint64][]uint64)
-	for _, h := range hashes {
-		root := find(h)
-		groups[root] = append(groups[root], h)
-	}
-
+	// 步骤4：使用BFS寻找连通分量，确保组内任意两点的最大距离不超过阈值
 	var result [][]models.FileInfo
-	for _, members := range groups {
-		if len(members) < 2 {
+	visited := make(map[uint64]bool)
+
+	for _, startHash := range hashes {
+		if visited[startHash] {
 			continue
 		}
 
-		var fileIDs [][]byte
-		for _, h := range members {
-			fileIDs = append(fileIDs, iconMap[h]...)
-		}
+		// 在这个组中的哈希
+		clusterHashes := []uint64{startHash}
+		visited[startHash] = true
 
-		var fileGroup []models.FileInfo
-		batchSize := 50
-		for i := 0; i < len(fileIDs); i += batchSize {
-			end := i + batchSize
-			if end > len(fileIDs) {
-				end = len(fileIDs)
-			}
+		// 验证当前组内所有哈希两两之间是否都满足相似性要求
+		for i := 0; i < len(clusterHashes); i++ {
+			currentHash := clusterHashes[i]
 
-			for _, id := range fileIDs[i:end] {
-				file, err := fdb.getFileByID(id)
-				if err != nil {
-					return nil, err
+			// 检查其所有相似邻居
+			for _, neighborHash := range similarityGraph[currentHash] {
+				if visited[neighborHash] {
+					continue
 				}
-				fileGroup = append(fileGroup, *file)
+
+				// 验证邻居哈希与组内所有现有哈希的相似性
+				allSimilar := true
+				for _, existingHash := range clusterHashes {
+					// 跳过自身比较
+					if existingHash == neighborHash {
+						continue
+					}
+
+					// 如果邻居与组内任何一个哈希不相似，则不添加
+					if !CompareImageIcons(neighborHash, existingHash) {
+						allSimilar = false
+						break
+					}
+				}
+
+				// 仅当与组内所有哈希都相似时，才添加到组
+				if allSimilar {
+					clusterHashes = append(clusterHashes, neighborHash)
+					visited[neighborHash] = true
+				}
 			}
 		}
-		result = append(result, fileGroup)
+
+		// 如果组内哈希多于1个，处理这个组
+		if len(clusterHashes) > 1 {
+			// 收集这个组的所有文件ID
+			var fileIDs []uint32
+			seenIDs := make(map[uint32]struct{}) // 去重
+			for _, h := range clusterHashes {
+				for _, id := range iconMap[h] {
+					if _, exists := seenIDs[id]; !exists {
+						fileIDs = append(fileIDs, id)
+						seenIDs[id] = struct{}{}
+					}
+				}
+			}
+
+			// 加载文件信息
+			files, err := fdb.getFilesByIDs(fileIDs)
+			if err != nil {
+				return nil, err
+			}
+
+			// 如果有足够的文件，添加到结果中
+			if len(files) >= 2 {
+				result = append(result, files)
+			}
+		}
 	}
 
 	return result, nil
 }
 
-// CompareImageHashes 比较图像哈希
-func CompareImageHashes(hash1, hash2 uint64, threshold int) bool {
+// getPairKey 生成一个唯一键表示一对文件ID
+func getPairKey(id1, id2 uint32) uint64 {
+	// 确保id1 <= id2，以便相同的对始终有相同的键
+	if id1 > id2 {
+		id1, id2 = id2, id1
+	}
+	return (uint64(id1) << 32) | uint64(id2)
+}
+
+// CompareImageIcons 比较图像哈希
+func CompareImageIcons(hash1, hash2 uint64) bool {
 	hashObj1 := goimagehash.NewImageHash(hash1, goimagehash.PHash)
 	hashObj2 := goimagehash.NewImageHash(hash2, goimagehash.PHash)
 	distance, _ := hashObj1.Distance(hashObj2)
-	return distance <= threshold
+	return distance <= SimThreshold
 }
 
 // FindFileByID 按 ID 查找文件
@@ -601,29 +590,29 @@ func (fdb *DB) DeleteFileInfos(ids []uint32) error {
 			return err
 		}
 
-		if err := fdb.deleteFromIndex(batch, PrefixHashIndex, utils.Uint64ToBytes(file.Hash), id); err != nil {
+		if err := fdb.delIndex(batch, PrefixHashIndex, utils.Uint64ToBytes(file.Hash), id); err != nil {
 			return err
 		}
-		if err := fdb.deleteFromIndex(batch, PrefixTypeIndex, []byte(file.Type), id); err != nil {
+		if err := fdb.delIndex(batch, PrefixTypeIndex, []byte(file.Type), id); err != nil {
 			return err
 		}
 		isDeleteKey := []byte{0}
 		if file.IsDelete {
 			isDeleteKey = []byte{1}
 		}
-		if err := fdb.deleteFromIndex(batch, PrefixDeleteIndex, isDeleteKey, id); err != nil {
+		if err := fdb.delIndex(batch, PrefixDeleteIndex, isDeleteKey, id); err != nil {
 			return err
 		}
 		iconBytes := make([]byte, 8)
 		binary.BigEndian.PutUint64(iconBytes, file.Icon)
-		if err := fdb.deleteFromIndex(batch, PrefixIconIndex, iconBytes, id); err != nil {
+		if err := fdb.delIndex(batch, PrefixIconIndex, iconBytes, id); err != nil {
 			return err
 		}
 		sizeGroup := getSizeGroup(file.Size)
-		if err := fdb.deleteFromIndex(batch, PrefixSizeIndex, []byte(sizeGroup), id); err != nil {
+		if err := fdb.delIndex(batch, PrefixSizeIndex, []byte(sizeGroup), id); err != nil {
 			return err
 		}
-		if err := fdb.deleteFromIndex(batch, PrefixPathIndex, []byte(file.Path), id); err != nil {
+		if err := fdb.delIndex(batch, PrefixPathIndex, []byte(file.Path), id); err != nil {
 			return err
 		}
 	}
@@ -667,14 +656,14 @@ func (fdb *DB) RestoreFileByIDs(ids []uint32) error {
 			return err
 		}
 
-		if err := batch.Set(bKey, data, nil); err != nil {
+		if err = batch.Set(bKey, data, nil); err != nil {
 			return err
 		}
 
-		if err := fdb.deleteFromIndex(batch, PrefixDeleteIndex, []byte{1}, id); err != nil {
+		if err = fdb.delIndex(batch, PrefixDeleteIndex, []byte{1}, id); err != nil {
 			return err
 		}
-		if err := fdb.updateIndex(batch, PrefixDeleteIndex, []byte{0}, id); err != nil {
+		if err = fdb.addIndex(batch, PrefixDeleteIndex, []byte{0}, id); err != nil {
 			return err
 		}
 	}
@@ -721,12 +710,92 @@ func (fdb *DB) DeleteFileByIDs(ids []uint32) error {
 			return err
 		}
 
-		if err := fdb.deleteFromIndex(batch, PrefixDeleteIndex, []byte{0}, id); err != nil {
+		if err := fdb.delIndex(batch, PrefixDeleteIndex, []byte{0}, id); err != nil {
 			return err
 		}
-		if err := fdb.updateIndex(batch, PrefixDeleteIndex, []byte{1}, id); err != nil {
+		if err := fdb.addIndex(batch, PrefixDeleteIndex, []byte{1}, id); err != nil {
 			return err
 		}
 	}
 	return batch.Commit(pebble.NoSync)
+}
+
+// UpdateFilePreview updates the preview data for a file in the database
+func (fdb *DB) UpdateFilePreview(fileId uint32, preview *models.Preview) error {
+	// Retrieve the existing file record
+	bKey := append(PrefixFiles, utils.Uint32ToBytes(fileId)...)
+	data, closer, err := fdb.db.Get(bKey)
+	if err == pebble.ErrNotFound {
+		return ErrFileNotFound
+	}
+	if err != nil {
+		return err
+	}
+	defer closer.Close()
+
+	// Unmarshal the existing file data
+	var file models.FileInfo
+	if err := msgpack.Unmarshal(data, &file); err != nil {
+		return err
+	}
+
+	// Update the preview field
+	file.Preview = *preview
+
+	// Marshal the updated file data
+	updatedData, err := msgpack.Marshal(&file)
+	if err != nil {
+		return err
+	}
+
+	// Write the updated file data back to the database
+	return fdb.db.Set(bKey, updatedData, pebble.NoSync)
+}
+
+// addIndex 更新索引
+func (fdb *DB) addIndex(batch *pebble.Batch, prefix, keyPart []byte, id uint32) error {
+	return batch.Set(buildKey(prefix, keyPart, id), nil, nil)
+}
+
+// delIndex 从索引中删除
+func (fdb *DB) delIndex(batch *pebble.Batch, prefix, keyPart []byte, id uint32) error {
+	return batch.Delete(buildKey(prefix, keyPart, id), nil)
+}
+
+// Close 关闭数据库
+func (fdb *DB) Close() error {
+	return fdb.db.Close()
+}
+
+func buildKey(prefix, keyPart []byte, id uint32) []byte {
+	idBytes := utils.Uint32ToBytes(id)
+	compositeKey := make([]byte, len(prefix)+len(keyPart)+len(idBytes))
+	copy(compositeKey[:len(prefix)], prefix)
+	copy(compositeKey[len(prefix):len(prefix)+len(keyPart)], keyPart)
+	copy(compositeKey[len(prefix)+len(keyPart):], idBytes)
+	return compositeKey
+}
+
+// getSizeGroup 根据文件大小返回分组
+func getSizeGroup(size int64) string {
+	switch {
+	case size > 1*TB:
+		return ">1TB"
+	case size > 500*GB:
+		return ">500GB"
+	case size > 100*GB:
+		return ">100GB"
+	case size > 10*GB:
+		return ">10GB"
+	case size > 1*GB:
+		return ">1GB"
+	case size > 500*MB:
+		return ">500MB"
+	case size > 100*MB:
+		return ">100MB"
+	case size > 50*MB:
+		return ">50MB"
+	default:
+		return "<50MB"
+	}
 }

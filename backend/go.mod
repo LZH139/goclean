@@ -5,13 +5,13 @@ go 1.23.0
 toolchain go1.23.8
 
 require (
-	github.com/asdine/storm/v3 v3.2.1
 	github.com/bits-and-blooms/bloom/v3 v3.7.0
 	github.com/cespare/xxhash v1.1.0
 	github.com/cockroachdb/pebble v1.1.5
 	github.com/corona10/goimagehash v1.1.0
 	github.com/disintegration/imaging v1.6.2
 	github.com/dustin/go-humanize v1.0.1
+	github.com/ekzhu/lsh v1.1.1
 	github.com/gabriel-vasile/mimetype v1.4.9
 	github.com/gofiber/fiber/v3 v3.0.0-beta.4
 	github.com/google/pprof v0.0.0-20250423184734-337e5dd93bb4
@@ -24,7 +24,6 @@ require (
 	github.com/rs/zerolog v1.34.0
 	github.com/ulikunitz/xz v0.5.12
 	github.com/vmihailenco/msgpack/v5 v5.4.1
-	go.etcd.io/bbolt v1.3.4
 	golang.org/x/net v0.39.0
 	golang.org/x/text v0.24.0
 )
